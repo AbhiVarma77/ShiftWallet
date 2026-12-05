@@ -9,7 +9,8 @@ import {
 } from '@/database/mappers';
 import type { Job, OvertimeRule, PayRate } from '@/types/domain';
 
-import { enqueueSync } from './outbox';
+import { enqueueDeletion, enqueueSync, type SyncEntity } from './outbox';
+import { purgeShift } from './shiftsRepository';
 
 export async function listJobs(db: Db, opts: { includeArchived?: boolean } = {}): Promise<Job[]> {
   const rows = await db.getAllAsync<JobRow>(
@@ -96,4 +97,26 @@ export async function insertOvertimeRule(db: Db, r: OvertimeRule): Promise<void>
 export async function setOvertimeRuleUntil(db: Db, id: string, until: string | null, now: number): Promise<void> {
   await db.runAsync('UPDATE job_overtime_rules SET effective_until = ?, updated_at = ? WHERE id = ?', [until, now, id]);
   await enqueueSync(db, 'job_overtime_rules', id, now);
+}
+
+/** Child tables keyed by job_id, deepest first so local foreign keys hold. */
+const JOB_CHILDREN: SyncEntity[] = ['job_schedule_days', 'job_schedules', 'job_overtime_rules', 'job_pay_rates', 'weekly_targets'];
+
+/**
+ * Permanently remove a job and everything that belongs to it: its shifts and
+ * breaks, pay rates, overtime rules, schedules and weekly target. Each row gets
+ * an id-only tombstone so the cloud copy is deleted too. Call inside a transaction.
+ * Returns how many shifts were removed.
+ */
+export async function purgeJob(db: Db, jobId: string, now: number): Promise<number> {
+  const shifts = await db.getAllAsync<{ id: string }>('SELECT id FROM shifts WHERE job_id = ?', [jobId]);
+  for (const s of shifts) await purgeShift(db, s.id, now);
+  for (const entity of JOB_CHILDREN) {
+    const rows = await db.getAllAsync<{ id: string }>(`SELECT id FROM ${entity} WHERE job_id = ?`, [jobId]);
+    await db.runAsync(`DELETE FROM ${entity} WHERE job_id = ?`, [jobId]);
+    for (const r of rows) await enqueueDeletion(db, entity, r.id, now);
+  }
+  await db.runAsync('DELETE FROM jobs WHERE id = ?', [jobId]);
+  await enqueueDeletion(db, 'jobs', jobId, now);
+  return shifts.length;
 }

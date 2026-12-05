@@ -9,7 +9,7 @@ import { z } from 'zod';
 
 import { supabase } from '@/lib/supabase';
 
-import { oauthRedirectUrl } from './authService';
+import { displayNameFromUser, oauthRedirectUrl } from './authService';
 import { DomainError } from './errors';
 
 export interface Profile {
@@ -20,7 +20,8 @@ export interface Profile {
 export function profileFromUser(user: User | null): Profile {
   const meta = (user?.user_metadata ?? {}) as Record<string, unknown>;
   return {
-    fullName: typeof meta.full_name === 'string' ? meta.full_name : '',
+    // Google/email set full_name; Microsoft, GitHub and Facebook use name/user_name.
+    fullName: displayNameFromUser(user, { fallbackToEmail: false }),
     phone: typeof meta.phone === 'string' ? meta.phone : '',
   };
 }

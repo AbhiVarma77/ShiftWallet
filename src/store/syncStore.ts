@@ -53,7 +53,7 @@ export function syncNow(db: Db, user: User): Promise<SyncResult | null> {
     } catch (e) {
       const kind: SyncErrorKind = e instanceof SyncError ? e.kind : 'rejected';
       useSyncStore.setState({ phase: kind, message: e instanceof Error ? e.message : String(e) });
-      if (!(e instanceof SyncError)) console.warn('[ShiftMate] Sync failed:', e);
+      if (!(e instanceof SyncError)) console.warn('[ShiftWallet] Sync failed:', e);
       return null;
     } finally {
       inFlight = null;

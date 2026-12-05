@@ -1,47 +1,48 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
+import { Avatar } from '@/components/brand/Logo';
 import { ActiveShiftCard } from '@/components/shift/ActiveShiftCard';
+import { EmployerStatCard } from '@/components/shift/EmployerStatCard';
 import { ShiftRow } from '@/components/shift/ShiftRow';
 import { Button } from '@/components/ui/Button';
-import { ChipRow, ProgressBar, Stat } from '@/components/ui/Controls';
-import { Card, EmptyState, ErrorBanner, IconButton, JobDot, Screen, Section } from '@/components/ui/Layout';
+import { ChipRow, ProgressBar } from '@/components/ui/Controls';
+import { Card, EmptyState, ErrorBanner, Screen, Section, SkeletonCard, TextLink } from '@/components/ui/Layout';
 import { Text } from '@/components/ui/Text';
 import { useActiveShifts, useJobs, useLive, useMutation, useNow } from '@/hooks/data';
 import { listPayRates } from '@/repositories/jobsRepository';
 import { listShifts } from '@/repositories/shiftsRepository';
+import { displayNameFromUser } from '@/services/authService';
 import { rateForDate } from '@/services/calculations/shifts';
 import { loadReport } from '@/services/reportService';
 import { startShift } from '@/services/shiftService';
+import { useAuthStore } from '@/store/authStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useTheme } from '@/theme/ThemeProvider';
-import { formatCurrencyTotals, formatDate, greeting } from '@/utils/format';
-import { formatMoney } from '@/utils/money';
-import { addDays, deviceTimezone, formatDuration, startOfWeek, toLocalDate } from '@/utils/time';
-
-const ALL = '__all__';
+import { heroCard } from '@/theme/tokens';
+import { formatCurrencyTotals, greeting, hoursLabel, weekRangeLabel } from '@/utils/format';
+import { addDays, deviceTimezone, startOfWeek, toLocalDate } from '@/utils/time';
 
 export default function HomeScreen() {
   const t = useTheme();
   const settings = useSettingsStore((s) => s.settings);
+  const user = useAuthStore((s) => s.user);
   const jobs = useJobs();
   const active = useActiveShifts();
-  const [filter, setFilter] = useState<string>(ALL);
-  const jobId = filter === ALL ? undefined : filter;
   const jobsById = useMemo(() => new Map((jobs.data ?? []).map((j) => [j.id, j])), [jobs.data]);
 
-  // Refresh aggregate cards each minute while a shift runs; the timer itself ticks every second.
+  // Refresh totals each minute while a shift runs; the timer itself ticks every second.
   const minute = useNow(60_000, !!active.data?.length);
   const today = toLocalDate(minute, deviceTimezone());
   const weekStart = startOfWeek(today, settings.weekStartsOn);
+  const weekEnd = addDays(weekStart, 6);
 
-  const todayReport = useLive((db) => loadReport(db, { from: today, to: today, jobId, weekStartsOn: settings.weekStartsOn }), [today, jobId, minute]);
-  const weekReport = useLive((db) => loadReport(db, { from: weekStart, to: addDays(weekStart, 6), jobId, weekStartsOn: settings.weekStartsOn }), [weekStart, jobId, minute]);
-  const recent = useLive((db) => listShifts(db, { jobId, limit: 5 }), [jobId]);
+  const weekReport = useLive((db) => loadReport(db, { from: weekStart, to: weekEnd, weekStartsOn: settings.weekStartsOn }), [weekStart, minute]);
+  const recent = useLive((db) => listShifts(db, { limit: 3 }), []);
   const target = useLive(
-    (db) => db.getFirstAsync<{ target_seconds: number }>("SELECT target_seconds FROM weekly_targets WHERE deleted_at IS NULL AND IFNULL(job_id,'__all__') = ?", [jobId ?? '__all__']),
-    [jobId],
+    (db) => db.getFirstAsync<{ target_seconds: number }>('SELECT target_seconds FROM weekly_targets WHERE deleted_at IS NULL AND job_id IS NULL'),
+    [],
   );
   const activeRates = useLive(async (db) => {
     const out: Record<string, string | null> = {};
@@ -55,21 +56,40 @@ export default function HomeScreen() {
   const start = useMutation((db, id: string) => startShift(db, { jobId: id }, { allowConcurrentShifts: settings.allowConcurrentShifts }));
 
   const activeJobs = jobs.data ?? [];
-  const startJobId = selectedJob ?? (jobId && jobsById.has(jobId) ? jobId : activeJobs[0]?.id);
-  const visibleActive = (active.data ?? []).filter((a) => !jobId || a.shift.jobId === jobId);
+  const startJobId = selectedJob ?? activeJobs[0]?.id;
+  const running = active.data ?? [];
   const week = weekReport.data?.summary;
-  const day = todayReport.data?.summary;
-  const previous = (recent.data ?? [])[0];
+  const name = displayNameFromUser(user, { fallbackToEmail: false }) || 'there';
+  const firstName = name.split(' ')[0];
+  const goal = target.data?.target_seconds ?? 0;
+  const goalPct = goal ? Math.round(((week?.netSeconds ?? 0) / goal) * 100) : 0;
 
-  if (jobs.data && activeJobs.length === 0 && !active.data?.length) {
+  const header = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 18 }}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text variant="small" color="textTertiary">
+          {greeting()}
+        </Text>
+        <Text variant="display" accessibilityRole="header" numberOfLines={1}>
+          {firstName}
+        </Text>
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Open profile" onPress={() => router.navigate('/profile')} hitSlop={4}>
+        <Avatar name={name} size={44} />
+      </Pressable>
+    </View>
+  );
+
+  if (jobs.data && activeJobs.length === 0 && !running.length) {
     return (
-      <Screen subtitle={formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' })} title={greeting()}>
+      <Screen>
+        {header}
         <Card>
           <EmptyState
             icon="briefcase"
-            title="Add your first job"
-            message="ShiftMate tracks hours and earnings per employer. Add a job to start your first shift."
-            action={<Button label="Add a job" icon="add" onPress={() => router.push('/jobs/form')} testID="add-first-job" />}
+            title="Add your first employer"
+            message="ShiftWallet tracks hours and pay for each place you work. Add an employer to log your first shift."
+            action={<Button label="Add employer" icon="add" onPress={() => router.push('/jobs/form')} testID="add-first-job" />}
           />
         </Card>
       </Screen>
@@ -77,111 +97,105 @@ export default function HomeScreen() {
   }
 
   return (
-    <Screen
-      subtitle={formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' })}
-      title={greeting()}
-      right={<IconButton icon="add" label="Log a shift manually" tone="accent" onPress={() => router.push('/shifts/new')} />}
-      back={false}>
-      <ChipRow
-        value={filter}
-        onChange={setFilter}
-        options={[{ value: ALL, label: 'All Jobs' }, ...activeJobs.map((j) => ({ value: j.id, label: j.companyName, color: j.color }))]}
-      />
+    <Screen>
+      {header}
 
-      <View style={{ marginTop: t.spacing.lg, gap: t.spacing.md }}>
-        {visibleActive.map((a) => (
+      {/* Week summary */}
+      {week ? (
+        <View style={{ backgroundColor: heroCard.background, borderRadius: t.radius.hero, padding: t.spacing.xl, gap: t.spacing.md }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text variant="small" style={{ color: heroCard.textMuted }}>
+              This week · {weekRangeLabel(weekStart, weekEnd)}
+            </Text>
+            <TextLink label="Details" accessibilityLabel="Earnings details" onPress={() => router.navigate('/earnings')} color={heroCard.text} />
+          </View>
+          <View style={{ gap: 2 }}>
+            <Text variant="money" numeric style={{ color: heroCard.text }} adjustsFontSizeToFit numberOfLines={1}>
+              {formatCurrencyTotals(week.earnings, settings.defaultCurrency)}
+            </Text>
+            <Text variant="small" numeric style={{ color: heroCard.textMutedAlt }}>
+              {hoursLabel(week.netSeconds)} · {week.shiftCount} shift{week.shiftCount === 1 ? '' : 's'}
+            </Text>
+          </View>
+          {goal > 0 && (
+            <View style={{ gap: t.spacing.sm, marginTop: t.spacing.xs }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <Text variant="meta" style={{ color: heroCard.textMuted }}>
+                  Weekly goal {hoursLabel(goal)}
+                </Text>
+                <Text variant="meta" numeric style={{ color: heroCard.text, fontFamily: t.fonts.semibold }}>
+                  {goalPct}%
+                </Text>
+              </View>
+              <ProgressBar progress={goalPct / 100} color={heroCard.progress} trackColor={heroCard.track} label="Weekly goal progress" />
+            </View>
+          )}
+        </View>
+      ) : (
+        <SkeletonCard lines={2} height={170} />
+      )}
+
+      {/* Running shifts and quick start */}
+      <View style={{ marginTop: 18, gap: t.spacing.md }}>
+        {running.map((a) => (
           <ActiveShiftCard key={a.shift.id} active={a} job={a.shift.jobId ? jobsById.get(a.shift.jobId) : undefined} rate={activeRates.data?.[a.shift.id] ?? null} />
         ))}
-
-        {(visibleActive.length === 0 || settings.allowConcurrentShifts) && startJobId && (
-          <Card style={{ gap: t.spacing.lg }}>
-            <View style={{ gap: t.spacing.xs }}>
-              <Text variant="overline" color="textSecondary">Ready to start</Text>
-              <Text variant="title" numeric>00:00:00</Text>
-            </View>
+        {(running.length === 0 || settings.allowConcurrentShifts) && startJobId && (
+          <Card style={{ gap: t.spacing.md }}>
+            <Text variant="heading">Start a shift timer</Text>
             {activeJobs.length > 1 && (
-              <ChipRow
-                value={startJobId}
-                onChange={setSelectedJob}
-                options={activeJobs.map((j) => ({ value: j.id, label: j.companyName, color: j.color }))}
-              />
+              <ChipRow value={startJobId} onChange={setSelectedJob} options={activeJobs.map((j) => ({ value: j.id, label: j.companyName, color: j.color }))} />
             )}
-            {(() => {
-              const j = jobsById.get(startJobId);
-              if (!j) return null;
-              const sched = j.defaultStartTime && j.defaultEndTime ? `  ·  ${j.defaultStartTime}–${j.defaultEndTime}` : '';
-              return (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm }}>
-                  <JobDot color={j.color} />
-                  <Text variant="label" color="textSecondary" style={{ flex: 1 }}>
-                    {j.jobTitle ? `${j.jobTitle} · ` : ''}
-                    {j.companyName}
-                    {sched}
-                  </Text>
-                </View>
-              );
-            })()}
             {start.error && <ErrorBanner message={start.error} />}
-            <Button label="Start shift" icon="play" size="lg" fullWidth onPress={() => start.run(startJobId).catch(() => {})} loading={start.pending} testID="start-shift" />
+            <Button
+              label={`Start at ${jobsById.get(startJobId)?.companyName ?? 'work'}`}
+              icon="play"
+              size="lg"
+              fullWidth
+              onPress={() => start.run(startJobId).catch(() => {})}
+              loading={start.pending}
+              testID="start-shift"
+            />
           </Card>
         )}
       </View>
 
-      <Section title="Today">
-        <Card style={{ flexDirection: 'row', gap: t.spacing.lg }}>
-          <Stat label="Hours" value={formatDuration(day?.netSeconds ?? 0)} sub={`${day?.shiftCount ?? 0} shift${day?.shiftCount === 1 ? '' : 's'}`} />
-          <Stat label="Earnings (gross est.)" value={formatCurrencyTotals(day?.earnings ?? {}, settings.defaultCurrency)} sub={day?.overtimeSeconds ? `${formatDuration(day.overtimeSeconds)} overtime` : undefined} />
-        </Card>
-      </Section>
-
-      <Section title="This week" action={<Text variant="caption" color="textTertiary">{formatDate(weekStart)} – {formatDate(addDays(weekStart, 6))}</Text>}>
-        <Card style={{ gap: t.spacing.lg }}>
-          <View style={{ flexDirection: 'row', gap: t.spacing.lg }}>
-            <Stat label="Hours" value={formatDuration(week?.netSeconds ?? 0)} />
-            <Stat label="Earnings (gross est.)" value={formatCurrencyTotals(week?.earnings ?? {}, settings.defaultCurrency)} />
+      {/* By employer */}
+      {week && week.byJob.length > 0 && (
+        <Section title="By employer" action={<TextLink label="Manage" accessibilityLabel="Manage employers" onPress={() => router.push('/jobs')} />}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm }}>
+            {week.byJob.map((b) => {
+              const j = b.jobId ? jobsById.get(b.jobId) : undefined;
+              return (
+                <View key={b.jobId ?? 'none'} style={{ flexBasis: '30%', flexGrow: 1 }}>
+                  <EmployerStatCard name={j?.companyName ?? 'Unassigned'} color={j?.color ?? t.colors.barMuted} amount={formatCurrencyTotals(b.earnings, j?.currency)} hours={hoursLabel(b.netSeconds)} />
+                </View>
+              );
+            })}
           </View>
-          {target.data?.target_seconds ? (
-            <View style={{ gap: t.spacing.xs }}>
-              <ProgressBar progress={(week?.netSeconds ?? 0) / target.data.target_seconds} label="Weekly target progress" />
-              <Text variant="caption" color="textSecondary" numeric>
-                {formatDuration(week?.netSeconds ?? 0)} of {formatDuration(target.data.target_seconds)} target
-              </Text>
-            </View>
-          ) : null}
-          {!jobId && (week?.byJob.length ?? 0) > 1 && (
-            <View style={{ gap: t.spacing.sm }}>
-              {week!.byJob.map((b) => {
-                const j = b.jobId ? jobsById.get(b.jobId) : undefined;
-                return (
-                  <View key={b.jobId ?? 'none'} style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm }}>
-                    <JobDot color={j?.color ?? t.colors.textTertiary} size={8} />
-                    <Text variant="label" style={{ flex: 1 }} numberOfLines={1}>{j?.companyName ?? 'Unassigned'}</Text>
-                    <Text variant="label" color="textSecondary" numeric>{formatDuration(b.netSeconds)}</Text>
-                    <Text variant="label" numeric style={{ minWidth: 72, textAlign: 'right' }}>{formatCurrencyTotals(b.earnings)}</Text>
-                  </View>
-                );
-              })}
-            </View>
-          )}
-        </Card>
-      </Section>
-
-      {previous && (
-        <Section title="Recent shifts" action={<Button label="See all" variant="ghost" onPress={() => router.push('/history')} haptic={false} />}>
-          <Card padded={false} style={{ paddingHorizontal: t.spacing.lg }}>
-            {(recent.data ?? []).map((s, i, arr) => (
-              <ShiftRow key={s.id} shift={s} job={s.jobId ? jobsById.get(s.jobId) : undefined} showDate last={i === arr.length - 1} />
-            ))}
-          </Card>
-          {previous.estimatedGrossPay && previous.currency && (
-            <Text variant="caption" color="textTertiary">
-              Last shift: {formatDuration(previous.netWorkSeconds)} · {formatMoney(previous.estimatedGrossPay, previous.currency)} gross estimate
-            </Text>
-          )}
         </Section>
       )}
 
-      {(todayReport.error || weekReport.error) && <ErrorBanner message="Couldn't load your totals. Pull to retry." />}
+      {/* Recent shifts */}
+      <Section title="Recent shifts" action={<TextLink label="See all" accessibilityLabel="See all shifts" onPress={() => router.navigate('/shifts')} />}>
+        {recent.data ? (
+          recent.data.length ? (
+            <Card padded={false} style={{ paddingHorizontal: t.spacing.lg }}>
+              {recent.data.map((s, i, arr) => (
+                <ShiftRow key={s.id} shift={s} job={s.jobId ? jobsById.get(s.jobId) : undefined} last={i === arr.length - 1} />
+              ))}
+            </Card>
+          ) : (
+            <Card>
+              <EmptyState icon="calendar" title="No shifts yet" message="Log your first shift to see your pay add up." action={<Button label="Log a shift" icon="add" onPress={() => router.push('/shifts/new')} />} />
+            </Card>
+          )
+        ) : (
+          <SkeletonCard lines={3} />
+        )}
+      </Section>
+
+      {weekReport.error && <ErrorBanner message="Couldn't load your totals. Pull down to retry." />}
     </Screen>
   );
 }

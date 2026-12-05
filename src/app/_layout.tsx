@@ -1,4 +1,5 @@
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, useFonts } from '@expo-google-fonts/inter';
+import { SpaceGrotesk_500Medium, SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -19,7 +20,15 @@ import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
+  const [fontsLoaded] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+    SpaceGrotesk_500Medium,
+    SpaceGrotesk_600SemiBold,
+    SpaceGrotesk_700Bold,
+  });
   if (!fontsLoaded) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -57,7 +66,7 @@ function Bootstrap({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user) return;
     upsertLocalUser(db, user).catch((e: unknown) =>
-      console.warn('[ShiftMate] Failed to persist user locally:', e),
+      console.warn('[ShiftWallet] Failed to persist user locally:', e),
     );
   }, [db, user]);
 
@@ -77,6 +86,8 @@ function Navigator() {
         <Stack.Screen name="auth" options={{ animation: 'fade' }} />
         <Stack.Screen name="shifts/new" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="jobs/form" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="comparison" />
+        <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
       </Stack>
       <DialogHost />
     </>

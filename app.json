@@ -1,15 +1,15 @@
 {
   "expo": {
-    "name": "ShiftMate",
+    "name": "ShiftWallet",
     "slug": "shiftmate",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "shiftmate",
+    "scheme": "shiftwallet",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon",
-      "bundleIdentifier": "com.shiftmate.app",
+      "bundleIdentifier": "com.shiftwallet.app",
       "supportsTablet": false
     },
     "android": {
@@ -20,7 +20,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.shiftmate.app"
+      "package": "com.shiftwallet.app"
     },
     "web": {
       "output": "single",
@@ -50,7 +50,15 @@
       "expo-sqlite",
       "expo-secure-store",
       "expo-sharing",
-      "expo-apple-authentication"
+      "expo-apple-authentication",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "ShiftWallet uses your photos so you can add a logo for each employer.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

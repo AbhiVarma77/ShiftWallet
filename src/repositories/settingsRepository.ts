@@ -12,7 +12,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  theme: 'system',
+  theme: 'light',
   weekStartsOn: 1,
   defaultCurrency: 'GBP',
   allowConcurrentShifts: false,

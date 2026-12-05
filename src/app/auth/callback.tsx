@@ -30,7 +30,7 @@ export default function AuthCallback() {
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 16, backgroundColor: t.colors.background }}>
       {error ? (
         <>
-          <Text variant="title" align="center">Google sign-in failed</Text>
+          <Text variant="title" align="center">Sign-in failed</Text>
           <Text variant="body" color="textSecondary" align="center" style={{ maxWidth: 360 }}>{error}</Text>
           <Button label="Back to sign in" onPress={() => router.replace('/auth/sign-in')} />
         </>

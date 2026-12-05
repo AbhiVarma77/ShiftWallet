@@ -248,7 +248,7 @@ export async function pullChanges(
           // A row that breaks a local rule (e.g. two running timers for one job,
           // or a parent that was deleted here) is skipped rather than blocking sync.
           skipped++;
-          console.warn(`[ShiftMate] Skipped synced ${entity} row ${row.id}:`, e instanceof Error ? e.message : e);
+          console.warn(`[ShiftWallet] Skipped synced ${entity} row ${row.id}:`, e instanceof Error ? e.message : e);
         }
         newest = later(newest, row.server_updated_at);
       }

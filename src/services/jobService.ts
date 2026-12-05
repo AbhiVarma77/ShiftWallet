@@ -6,6 +6,7 @@ import {
     insertPayRate,
     listOvertimeRules,
     listPayRates,
+    purgeJob,
     setOvertimeRuleUntil,
     setPayRateUntil,
     updateJobRow,
@@ -201,6 +202,20 @@ export async function setOvertimeRule(
       });
     }
   });
+}
+
+/**
+ * Permanently delete a job with all its shifts, breaks and pay history, on this
+ * device and (at the next sync) in the cloud. Cannot be undone. Returns how many
+ * shifts were removed.
+ */
+export async function deleteJobPermanently(db: Db, id: string, now = Date.now()): Promise<number> {
+  await requireJob(db, id);
+  let removed = 0;
+  await db.withTransactionAsync(async () => {
+    removed = await purgeJob(db, id, now);
+  });
+  return removed;
 }
 
 async function requireJob(db: Db, id: string): Promise<Job> {

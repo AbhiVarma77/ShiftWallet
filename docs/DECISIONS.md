@@ -1,4 +1,4 @@
-# ShiftMate — Technical Decisions
+# ShiftWallet — Technical Decisions
 
 Decisions made where the brief left details open. Newest at the bottom.
 

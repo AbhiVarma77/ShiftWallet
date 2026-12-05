@@ -57,7 +57,7 @@ export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
 if (__DEV__ && !isSupabaseConfigured) {
   console.warn(
-    '[ShiftMate] Supabase is not configured.\n' +
+    '[ShiftWallet] Supabase is not configured.\n' +
       'Copy .env.example → .env.local and fill in EXPO_PUBLIC_SUPABASE_URL ' +
       'and EXPO_PUBLIC_SUPABASE_ANON_KEY to enable cloud sync.',
   );

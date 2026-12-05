@@ -43,4 +43,4 @@ server.on('upgrade', (req, socket, head) => {
   socket.on('error', () => up.destroy());
 });
 
-server.listen(PORT, () => console.log(`ShiftMate web preview → http://localhost:${PORT} (proxying Metro on ${TARGET_PORT})`));
+server.listen(PORT, () => console.log(`ShiftWallet web preview → http://localhost:${PORT} (proxying Metro on ${TARGET_PORT})`));

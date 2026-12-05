@@ -1,4 +1,4 @@
-# ShiftMate
+# ShiftWallet
 
 **Your Work. Your Time. Your Earnings.**
 

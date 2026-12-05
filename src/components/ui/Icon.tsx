@@ -1,62 +1,109 @@
-import { type AndroidSymbol, SymbolView } from 'expo-symbols';
-import type { ColorValue } from 'react-native';
-import type { SFSymbol } from 'sf-symbols-typescript';
+import {
+  Archive,
+  ArrowLeftRight,
+  Bell,
+  Briefcase,
+  Calendar,
+  CalendarClock,
+  ChartColumn,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  CloudUpload,
+  Coffee,
+  Download,
+  Eye,
+  EyeOff,
+  FileCheck,
+  History,
+  House,
+  ImagePlus,
+  Info,
+  Lock,
+  type LucideIcon,
+  Mail,
+  Menu,
+  Moon,
+  Palette,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  PoundSterling,
+  Settings,
+  Shield,
+  Square,
+  Target,
+  Timer,
+  Trash2,
+  TrendingDown,
+  TrendingUp,
+  TriangleAlert,
+  User,
+  X,
+  Zap,
+} from 'lucide-react-native';
+import { type ColorValue, View } from 'react-native';
 
 import { useTheme } from '@/theme/ThemeProvider';
 
-/** One semantic icon name → SF Symbol (iOS) + Material Symbol (Android/web). */
+/** One semantic icon name → a 2px-stroke line icon. */
 export const ICONS = {
-  home: { ios: 'house.fill', android: 'home' },
-  analytics: { ios: 'chart.bar.fill', android: 'bar_chart' },
-  history: { ios: 'clock.arrow.circlepath', android: 'history' },
-  compare: { ios: 'arrow.left.arrow.right', android: 'compare_arrows' },
-  settings: { ios: 'gearshape.fill', android: 'settings' },
-  play: { ios: 'play.fill', android: 'play_arrow' },
-  stop: { ios: 'stop.fill', android: 'stop' },
-  pause: { ios: 'pause.fill', android: 'pause' },
-  coffee: { ios: 'cup.and.saucer.fill', android: 'coffee' },
-  add: { ios: 'plus', android: 'add' },
-  briefcase: { ios: 'briefcase.fill', android: 'work' },
-  clock: { ios: 'clock', android: 'schedule' },
-  calendar: { ios: 'calendar', android: 'calendar_month' },
-  money: { ios: 'banknote', android: 'payments' },
-  up: { ios: 'arrow.up.right', android: 'trending_up' },
-  down: { ios: 'arrow.down.right', android: 'trending_down' },
-  chevronRight: { ios: 'chevron.right', android: 'chevron_right' },
-  back: { ios: 'chevron.left', android: 'arrow_back' },
-  edit: { ios: 'pencil', android: 'edit' },
-  trash: { ios: 'trash', android: 'delete' },
-  archive: { ios: 'archivebox', android: 'archive' },
-  check: { ios: 'checkmark', android: 'check' },
-  close: { ios: 'xmark', android: 'close' },
-  timer: { ios: 'timer', android: 'timer' },
-  bolt: { ios: 'bolt.fill', android: 'bolt' },
-  person: { ios: 'person.crop.circle', android: 'person' },
-  cloud: { ios: 'icloud.and.arrow.up', android: 'cloud_upload' },
-  bell: { ios: 'bell', android: 'notifications' },
-  palette: { ios: 'paintpalette', android: 'palette' },
-  download: { ios: 'square.and.arrow.down', android: 'download' },
-  lock: { ios: 'lock.fill', android: 'lock' },
-  info: { ios: 'info.circle', android: 'info' },
-  warning: { ios: 'exclamationmark.triangle.fill', android: 'warning' },
-  email: { ios: 'envelope.fill', android: 'mail' },
-  eye: { ios: 'eye.fill', android: 'visibility' },
-  'eye-off': { ios: 'eye.slash.fill', android: 'visibility_off' },
-} as const satisfies Record<string, { ios: SFSymbol; android: AndroidSymbol }>;
+  home: House,
+  analytics: ChartColumn,
+  history: History,
+  compare: ArrowLeftRight,
+  settings: Settings,
+  play: Play,
+  stop: Square,
+  pause: Pause,
+  coffee: Coffee,
+  add: Plus,
+  briefcase: Briefcase,
+  clock: Clock,
+  calendar: Calendar,
+  calendarClock: CalendarClock,
+  money: PoundSterling,
+  up: TrendingUp,
+  down: TrendingDown,
+  chevronRight: ChevronRight,
+  back: ChevronLeft,
+  edit: Pencil,
+  trash: Trash2,
+  archive: Archive,
+  check: Check,
+  close: X,
+  timer: Timer,
+  bolt: Zap,
+  person: User,
+  cloud: CloudUpload,
+  bell: Bell,
+  palette: Palette,
+  download: Download,
+  lock: Lock,
+  info: Info,
+  warning: TriangleAlert,
+  email: Mail,
+  eye: Eye,
+  'eye-off': EyeOff,
+  fileCheck: FileCheck,
+  menu: Menu,
+  shield: Shield,
+  moon: Moon,
+  target: Target,
+  image: ImagePlus,
+} as const satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
 
-export function Icon({ name, size = 20, color }: { name: IconName; size?: number; color?: ColorValue }) {
+export function Icon({ name, size = 24, color, strokeWidth = 2 }: { name: IconName; size?: number; color?: ColorValue; strokeWidth?: number }) {
   const t = useTheme();
-  const def = ICONS[name];
+  const Glyph = ICONS[name];
+  // Decorative: the button or row around it carries the accessible label.
   return (
-    <SymbolView
-      name={{ ios: def.ios, android: def.android, web: def.android }}
-      size={size}
-      tintColor={color ?? t.colors.text}
-      weight="medium"
-      accessibilityElementsHidden
-      importantForAccessibility="no"
-    />
+    <View aria-hidden style={{ width: size, height: size }}>
+      <Glyph size={size} color={(color ?? t.colors.text) as string} strokeWidth={strokeWidth} absoluteStrokeWidth={size < 20} />
+    </View>
   );
 }

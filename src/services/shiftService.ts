@@ -13,7 +13,7 @@ import {
 } from '@/repositories/shiftsRepository';
 import type { Break, BreakType, EpochMs, LocalDate, Shift, UUID } from '@/types/domain';
 import { newId } from '@/utils/id';
-import { addDays, deviceTimezone, localToEpoch, toLocalDate } from '@/utils/time';
+import { addDays, deviceTimezone, isValidLocalDate, localToEpoch, toLocalDate } from '@/utils/time';
 import { firstIssue, type ManualShiftInput, manualShiftSchema } from '@/validation/schemas';
 
 import { BREAK_ERROR_MESSAGES, type CandidateBreak, validateBreak } from './calculations/breaks';
@@ -314,6 +314,11 @@ export interface ShiftPatch {
   endAt?: EpochMs;
   /** Only for manual_duration entries. */
   totalDurationSeconds?: number;
+  /**
+   * Move the shift to another day. Duration entries take it as is; timed
+   * entries take their date from startAt, and their timed breaks move with them.
+   */
+  shiftDate?: LocalDate;
   notes?: string | null;
 }
 
@@ -326,6 +331,10 @@ export async function editShift(db: Db, shiftId: UUID, patch: ShiftPatch, opts: 
   if (shift.status !== 'completed') throw new DomainError('SHIFT_ACTIVE', 'Stop the shift before editing it.');
 
   const next: Shift = { ...shift };
+  if (patch.shiftDate !== undefined && !isValidLocalDate(patch.shiftDate)) {
+    throw new DomainError('INVALID_DATE', 'Enter a valid date like 2026-11-02.');
+  }
+  let movedBreaks: Break[] = [];
   if (patch.notes !== undefined) next.notes = patch.notes;
   if (patch.jobId !== undefined) {
     if (patch.jobId) {
@@ -344,6 +353,7 @@ export async function editShift(db: Db, shiftId: UUID, patch: ShiftPatch, opts: 
       }
       next.totalDurationSeconds = patch.totalDurationSeconds;
     }
+    if (patch.shiftDate !== undefined) next.shiftDate = patch.shiftDate;
   } else {
     if (patch.startAt !== undefined) next.startAt = patch.startAt;
     if (patch.endAt !== undefined) next.endAt = patch.endAt;
@@ -352,8 +362,16 @@ export async function editShift(db: Db, shiftId: UUID, patch: ShiftPatch, opts: 
     }
     if (next.endAt - next.startAt > 24 * 3600_000) throw new DomainError('INVALID_SHIFT', 'A shift cannot exceed 24 hours.');
     next.shiftDate = toLocalDate(next.startAt, next.timezone);
+    let breaks = await listBreaks(db, shiftId);
+    // Moving to another day carries timed breaks along to the same wall-clock times.
+    if (patch.shiftDate !== undefined && patch.shiftDate !== shift.shiftDate) {
+      const delta = localToEpoch(patch.shiftDate, '00:00', shift.timezone) - localToEpoch(shift.shiftDate, '00:00', shift.timezone);
+      breaks = breaks.map((b) =>
+        b.startAt == null ? b : { ...b, startAt: b.startAt + delta, endAt: b.endAt == null ? null : b.endAt + delta, updatedAt: now },
+      );
+      movedBreaks = breaks.filter((b) => b.startAt != null);
+    }
     // Timed breaks must still fit inside the new bounds.
-    const breaks = await listBreaks(db, shiftId);
     for (const b of breaks.filter((x) => x.startAt != null)) {
       const err = validateBreak(b, { startAt: next.startAt, endAt: next.endAt }, breaks, now);
       if (err) throw new DomainError(err, `An existing break no longer fits: ${BREAK_ERROR_MESSAGES[err]}`);
@@ -364,6 +382,7 @@ export async function editShift(db: Db, shiftId: UUID, patch: ShiftPatch, opts: 
   const resnapshot = next.jobId !== shift.jobId || next.shiftDate !== shift.shiftDate;
   let saved = next;
   await db.withTransactionAsync(async () => {
+    for (const b of movedBreaks) await upsertBreak(db, b);
     saved = await recalc(db, next, now, { resnapshot });
     await updateShiftRow(db, saved);
   });

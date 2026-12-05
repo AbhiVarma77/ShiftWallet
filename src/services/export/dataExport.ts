@@ -217,7 +217,7 @@ export function renderAccountExportHtml(data: AccountExport): string {
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<title>ShiftMate — ${esc(data.owner.name ?? data.owner.email ?? 'My data')}</title>
+<title>ShiftWallet — ${esc(data.owner.name ?? data.owner.email ?? 'My data')}</title>
 <style>
   @page { size: A4; margin: 14mm 12mm; }
   * { box-sizing: border-box; }
@@ -246,7 +246,7 @@ export function renderAccountExportHtml(data: AccountExport): string {
 </style></head>
 <body>
 <header>
-  <h1>ShiftMate — your data</h1>
+  <h1>ShiftWallet — your data</h1>
   <p><strong>${orDash(data.owner.name)}</strong>${data.owner.email ? ` · ${esc(data.owner.email)}` : ''}</p>
   <p>Generated ${esc(generated)} · ${data.jobs.length} job(s) · ${data.shifts.length} shift(s)</p>
 </header>

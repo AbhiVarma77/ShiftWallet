@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
+import { JobAvatar } from '@/components/job/JobAvatar';
 import { ShiftRow } from '@/components/shift/ShiftRow';
 import { Button } from '@/components/ui/Button';
 import { Stat, TextField } from '@/components/ui/Controls';
@@ -11,7 +12,7 @@ import { Text } from '@/components/ui/Text';
 import { useLive, useMutation, useToday } from '@/hooks/data';
 import { getJob, listOvertimeRules, listPayRates } from '@/repositories/jobsRepository';
 import { listShifts } from '@/repositories/shiftsRepository';
-import { changePayRate, setJobActive } from '@/services/jobService';
+import { changePayRate, deleteJobPermanently, setJobActive } from '@/services/jobService';
 import { loadReport } from '@/services/reportService';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -28,22 +29,24 @@ export default function JobDetails() {
   const data = useLive(async (db) => {
     const job = await getJob(db, id);
     if (!job) return null;
-    const [rates, rules, recent, month] = await Promise.all([
+    const [rates, rules, recent, month, counted] = await Promise.all([
       listPayRates(db, id),
       listOvertimeRules(db, id),
       listShifts(db, { jobId: id, limit: 5 }),
       loadReport(db, { from: startOfMonth(today), to: endOfMonth(today), jobId: id, weekStartsOn }),
+      db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM shifts WHERE job_id = ? AND deleted_at IS NULL', [id]),
     ]);
-    return { job, rates, rules, recent, month: month.summary };
+    return { job, rates, rules, recent, month: month.summary, totalShifts: counted?.n ?? 0 };
   }, [id, today, weekStartsOn]);
 
   const [rateDraft, setRateDraft] = useState<{ rate: string; from: string } | null>(null);
   const rateChange = useMutation((db, rate: string, from: string, reprice: boolean) => changePayRate(db, id, rate.replace(',', '.'), from, { repriceExisting: reprice }));
   const toggleActive = useMutation((db, active: boolean) => setJobActive(db, id, active));
+  const removeJob = useMutation((db) => deleteJobPermanently(db, id));
 
   if (data.loading && !data.data) return <Loading />;
   if (!data.data) return <Screen back title="Job not found"><Text color="textSecondary">This job may have been removed.</Text></Screen>;
-  const { job, rates, rules, recent, month } = data.data;
+  const { job, rates, rules, recent, month, totalShifts } = data.data;
   const rule = rules.find((r) => r.effectiveUntil == null);
 
   const submitRate = async () => {
@@ -129,7 +132,7 @@ export default function JobDetails() {
       <Section title="Details">
         <Card style={{ gap: t.spacing.sm }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm }}>
-            <JobDot color={job.color} />
+            {job.companyLogo ? <JobAvatar job={job} size={32} /> : <JobDot color={job.color} />}
             <Text variant="body">{job.currency} · {EMPLOYMENT_TYPE_LABELS[job.employmentType]}</Text>
           </View>
           {job.defaultStartTime && <Text variant="body" color="textSecondary">Usual hours {job.defaultStartTime}–{job.defaultEndTime ?? '?'}</Text>}
@@ -138,8 +141,9 @@ export default function JobDetails() {
         </Card>
       </Section>
 
-      <View style={{ marginTop: t.spacing.xxl }}>
+      <View style={{ marginTop: t.spacing.xxl, gap: t.spacing.md }}>
         {toggleActive.error && <ErrorBanner message={toggleActive.error} />}
+        {removeJob.error && <ErrorBanner message={removeJob.error} />}
         <Button
           label={job.isActive ? 'Archive job' : 'Reactivate job'}
           icon="archive"
@@ -150,6 +154,23 @@ export default function JobDetails() {
             if (!job.isActive) return toggleActive.run(true).catch(() => {});
             const ok = await confirm({ title: 'Archive job?', message: 'It will be hidden from pickers. All shifts and reports are kept.', confirmLabel: 'Archive', destructive: true });
             if (ok) toggleActive.run(false).catch(() => {});
+          }}
+        />
+        <Button
+          label="Delete employer permanently"
+          icon="trash"
+          variant="danger"
+          fullWidth
+          loading={removeJob.pending}
+          onPress={async () => {
+            const shiftsText = totalShifts === 1 ? '1 shift' : `${totalShifts} shifts`;
+            const ok = await confirm({
+              title: `Delete ${job.companyName} permanently?`,
+              message: `This erases ${job.companyName}, its logo, pay history and ${shiftsText} from this device and from your cloud backup. They will disappear from all reports. This cannot be undone. To just hide it, use Archive instead.`,
+              confirmLabel: 'Delete everything',
+              destructive: true,
+            });
+            if (ok) removeJob.run().then(() => router.back(), () => {});
           }}
         />
       </View>

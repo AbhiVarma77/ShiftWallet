@@ -1,6 +1,6 @@
 jest.mock('@/lib/supabase', () => ({ supabase: { auth: { updateUser: jest.fn() } }, isSupabaseConfigured: true }));
 jest.mock('expo-web-browser', () => ({}));
-jest.mock('expo-auth-session', () => ({ makeRedirectUri: () => 'shiftmate://auth/callback' }));
+jest.mock('expo-auth-session', () => ({ makeRedirectUri: () => 'shiftwallet://auth/callback' }));
 
 import type { User } from '@supabase/supabase-js';
 
@@ -47,7 +47,7 @@ describe('profile', () => {
 describe('email change', () => {
   it('requests a confirmed change to the new address', async () => {
     await requestEmailChange('old@example.com', ' New@Example.com ');
-    expect(updateUser).toHaveBeenCalledWith({ email: 'new@example.com' }, { emailRedirectTo: 'shiftmate://auth/callback' });
+    expect(updateUser).toHaveBeenCalledWith({ email: 'new@example.com' }, { emailRedirectTo: 'shiftwallet://auth/callback' });
   });
 
   it('rejects invalid or unchanged addresses', async () => {

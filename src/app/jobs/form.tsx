@@ -1,14 +1,16 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, View } from 'react-native';
 
+import { JobAvatar } from '@/components/job/JobAvatar';
 import { Button } from '@/components/ui/Button';
-import { Segmented, TextField } from '@/components/ui/Controls';
+import { ColorSwatches, Pill, Segmented, TextField } from '@/components/ui/Controls';
 import { Card, ErrorBanner, IconButton, Loading, Screen, Section } from '@/components/ui/Layout';
 import { Text } from '@/components/ui/Text';
 import { useJobs, useLive, useMutation } from '@/hooks/data';
 import { getJob, listOvertimeRules, listPayRates } from '@/repositories/jobsRepository';
 import { createJob, updateJobDetails } from '@/services/jobService';
+import { pickCompanyLogo } from '@/services/logoPicker';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useTheme } from '@/theme/ThemeProvider';
 import { JOB_COLORS } from '@/theme/tokens';
@@ -21,6 +23,7 @@ const TYPES = Object.entries(EMPLOYMENT_TYPE_LABELS) as [EmploymentType, string]
 /** Add Job (no id) or Edit Job (?id=). Pay-rate changes on edit go through Salary to preserve history. */
 interface FormState {
   companyName: string;
+  companyLogo: string | null;
   jobTitle: string;
   workplaceAddress: string;
   employmentType: EmploymentType;
@@ -54,6 +57,7 @@ export default function JobForm() {
   const used = new Set((existingJobs.data ?? []).map((j) => j.color));
   const initial: FormState = {
     companyName: e?.job.companyName ?? '',
+    companyLogo: e?.job.companyLogo ?? null,
     jobTitle: e?.job.jobTitle ?? '',
     workplaceAddress: e?.job.workplaceAddress ?? '',
     employmentType: e?.job.employmentType ?? 'part_time',
@@ -78,6 +82,17 @@ function JobFormBody({ id, initial, currentRate }: { id?: string; initial: FormS
   const editing = !!id;
   const [f, setF] = useState<FormState>(initial);
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((p) => ({ ...p, [k]: v }));
+  const [logoError, setLogoError] = useState<string | null>(null);
+
+  const chooseLogo = async () => {
+    setLogoError(null);
+    try {
+      const uri = await pickCompanyLogo();
+      if (uri) set('companyLogo', uri);
+    } catch (e) {
+      setLogoError(e instanceof DomainError ? e.message : 'Could not load that image. Try another one.');
+    }
+  };
 
   const save = useMutation(async (db) => {
     const start = f.defaultStartTime.trim() ? normalizeTimeInput(f.defaultStartTime) : null;
@@ -87,6 +102,7 @@ function JobFormBody({ id, initial, currentRate }: { id?: string; initial: FormS
     }
     const common = {
       companyName: f.companyName,
+      companyLogo: f.companyLogo,
       jobTitle: f.jobTitle,
       workplaceAddress: f.workplaceAddress.trim() || null,
       employmentType: f.employmentType,
@@ -129,24 +145,22 @@ function JobFormBody({ id, initial, currentRate }: { id?: string; initial: FormS
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen title={editing ? 'Edit job' : 'Add a job'} right={<IconButton icon="close" label="Close" onPress={() => router.back()} />}>
+      <Screen title={editing ? 'Edit employer' : 'Add employer'} right={<IconButton icon="close" label="Close" onPress={() => router.back()} />}>
         <View style={{ gap: t.spacing.lg }}>
-          <TextField label="Company name" value={f.companyName} onChangeText={(v) => set('companyName', v)} placeholder="e.g. Northwind Café" autoFocus={!editing} testID="job-company" />
-          <TextField label="Job title" value={f.jobTitle} onChangeText={(v) => set('jobTitle', v)} placeholder="e.g. Barista" />
-          <View style={{ gap: t.spacing.xs }}>
-            <Text variant="label" color="textSecondary">Colour</Text>
-            <View style={{ flexDirection: 'row', gap: t.spacing.sm, flexWrap: 'wrap' }}>
-              {JOB_COLORS.map((c) => (
-                <Pressable
-                  key={c}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: f.color === c }}
-                  accessibilityLabel={`Colour ${c}`}
-                  onPress={() => set('color', c)}
-                  style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: c, borderWidth: 3, borderColor: f.color === c ? t.colors.text : 'transparent' }}
-                />
-              ))}
+          <TextField label="Company name" value={f.companyName} onChangeText={(v) => set('companyName', v)} placeholder="e.g. Corner Café" autoFocus={!editing} testID="job-company" />
+          <View style={{ gap: t.spacing.sm }}>
+            <Text variant="label">Logo</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.md }}>
+              <JobAvatar job={{ companyName: f.companyName || '?', companyLogo: f.companyLogo, color: f.color }} size={56} />
+              <Button label={f.companyLogo ? 'Change logo' : 'Add logo'} icon="image" variant="secondary" onPress={chooseLogo} />
+              {f.companyLogo && <Button label="Remove" variant="ghost" onPress={() => set('companyLogo', null)} />}
             </View>
+            {logoError && <ErrorBanner message={logoError} />}
+          </View>
+          <TextField label="Job title" value={f.jobTitle} onChangeText={(v) => set('jobTitle', v)} placeholder="e.g. Barista" />
+          <View style={{ gap: t.spacing.sm }}>
+            <Text variant="label">Colour for this job</Text>
+            <ColorSwatches label="Colour for this job" colors={JOB_COLORS.includes(f.color as (typeof JOB_COLORS)[number]) ? JOB_COLORS : [...JOB_COLORS, f.color]} value={f.color} onChange={(c) => set('color', c)} />
           </View>
         </View>
 
@@ -187,19 +201,9 @@ function JobFormBody({ id, initial, currentRate }: { id?: string; initial: FormS
 
         <Section title="Employment">
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm }}>
-            {TYPES.map(([value, label]) => {
-              const sel = f.employmentType === value;
-              return (
-                <Pressable
-                  key={value}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: sel }}
-                  onPress={() => set('employmentType', value)}
-                  style={{ paddingHorizontal: t.spacing.md, minHeight: 36, justifyContent: 'center', borderRadius: t.radius.pill, borderWidth: 1, borderColor: sel ? t.colors.accent : t.colors.border, backgroundColor: sel ? t.colors.accentMuted : t.colors.card }}>
-                  <Text variant="label" color={sel ? 'accent' : 'textSecondary'}>{label}</Text>
-                </Pressable>
-              );
-            })}
+            {TYPES.map(([value, label]) => (
+              <Pill key={value} label={label} selected={f.employmentType === value} onPress={() => set('employmentType', value)} />
+            ))}
           </View>
           <TextField label="Workplace address" value={f.workplaceAddress} onChangeText={(v) => set('workplaceAddress', v)} placeholder="Optional" />
         </Section>
@@ -221,7 +225,7 @@ function JobFormBody({ id, initial, currentRate }: { id?: string; initial: FormS
 
         <View style={{ marginTop: t.spacing.xxl, gap: t.spacing.md }}>
           {save.error && <ErrorBanner message={save.error} />}
-          <Button label={editing ? 'Save changes' : 'Add job'} size="lg" fullWidth onPress={submit} loading={save.pending} testID="job-save" />
+          <Button label={editing ? 'Save changes' : 'Add employer'} size="lg" fullWidth onPress={submit} loading={save.pending} testID="job-save" />
         </View>
       </Screen>
     </KeyboardAvoidingView>

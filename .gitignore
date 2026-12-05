@@ -41,3 +41,11 @@ example
 # generated native folders
 /ios
 /android
+
+# Supabase CLI local cache
+supabase/.temp/
+
+# AI assistant files (kept local)
+.claude/
+CLAUDE.md
+AGENTS.md

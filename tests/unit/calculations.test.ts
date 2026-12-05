@@ -1,7 +1,7 @@
 import { sumBreaks, validateBreak } from '@/services/calculations/breaks';
 import { uniqueWorkingSeconds } from '@/services/calculations/intervals';
 import { computeShiftPay, type PayableShift, totalPay } from '@/services/calculations/salary';
-import { basePay, computeShiftTotals, rateForDate, shiftsOverlap } from '@/services/calculations/shifts';
+import { basePay, computeShiftTotals, paidSecondsFor, rateForDate, shiftsOverlap } from '@/services/calculations/shifts';
 import type { Break, OvertimeRule, PayRate } from '@/types/domain';
 
 const H = 3600;
@@ -257,5 +257,18 @@ describe('salary engine', () => {
     expect(totals.unpricedShifts).toBe(1);
     expect(totals.gross).toEqual({});
     expect(totals.regularSeconds).toBe(3 * H);
+  });
+});
+
+describe('paidSecondsFor (Log a shift preview)', () => {
+  it('subtracts the unpaid break', () => {
+    expect(paidSecondsFor('09:00', '15:00', 30)).toBe(5.5 * 3600);
+  });
+  it('wraps past midnight', () => {
+    expect(paidSecondsFor('22:00', '06:00', 0)).toBe(8 * 3600);
+  });
+  it('treats equal start and end as a full day and never goes negative', () => {
+    expect(paidSecondsFor('09:00', '09:00', 0)).toBe(24 * 3600);
+    expect(paidSecondsFor('09:00', '09:10', 15)).toBe(0);
   });
 });

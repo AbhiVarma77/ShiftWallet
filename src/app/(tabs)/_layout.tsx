@@ -1,31 +1,19 @@
-import { NativeTabs } from 'expo-router/native-tabs';
+import { Tabs } from 'expo-router/js-tabs';
 
-import { ICONS } from '@/components/ui/Icon';
+import { BottomTabBar } from '@/components/navigation/BottomTabBar';
 import { useTheme } from '@/theme/ThemeProvider';
 
-const TABS = [
-  { name: 'index', label: 'Home', icon: ICONS.home },
-  { name: 'analytics', label: 'Analytics', icon: ICONS.analytics },
-  { name: 'history', label: 'History', icon: ICONS.history },
-  { name: 'comparison', label: 'Compare', icon: ICONS.compare },
-  { name: 'settings', label: 'Settings', icon: ICONS.settings },
-] as const;
-
+/** Home · Shifts · [+ Log a shift] · Earnings · Profile */
 export default function TabsLayout() {
   const t = useTheme();
   return (
-    <NativeTabs
-      backgroundColor={t.colors.surface}
-      indicatorColor={t.colors.accentMuted}
-      iconColor={{ default: t.colors.textTertiary, selected: t.colors.accent }}
-      labelStyle={{ default: { color: t.colors.textTertiary }, selected: { color: t.colors.accent } }}
-      tintColor={t.colors.accent}>
-      {TABS.map((tab) => (
-        <NativeTabs.Trigger key={tab.name} name={tab.name}>
-          <NativeTabs.Trigger.Label>{tab.label}</NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon sf={tab.icon.ios} md={tab.icon.android} />
-        </NativeTabs.Trigger>
-      ))}
-    </NativeTabs>
+    <Tabs
+      tabBar={(props) => <BottomTabBar {...props} />}
+      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: t.colors.background }, animation: 'fade' }}>
+      <Tabs.Screen name="index" options={{ title: 'Home' }} />
+      <Tabs.Screen name="shifts" options={{ title: 'Shifts' }} />
+      <Tabs.Screen name="earnings" options={{ title: 'Earnings' }} />
+      <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+    </Tabs>
   );
 }

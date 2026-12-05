@@ -46,7 +46,7 @@ export function sumMoney(values: DecimalString[], currency: CurrencyCode): Decim
   return roundMoney(total, currency);
 }
 
-export function formatMoney(value: DecimalString, currency: CurrencyCode, locale?: string): string {
+export function formatMoney(value: DecimalString, currency: CurrencyCode, locale = 'en-GB'): string {
   const digits = currencyMinorDigits(currency);
   try {
     return new Intl.NumberFormat(locale, {

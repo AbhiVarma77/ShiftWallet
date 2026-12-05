@@ -14,6 +14,7 @@
  */
 import { Platform } from 'react-native';
 
+// Original-name identifiers kept on purpose; they must match the stored database (see DatabaseGate).
 const LOCK_NAME = 'shiftmate-db';
 const CHANNEL_NAME = 'shiftmate-db';
 const PAUSED_KEY = 'shiftmate.dbPaused';

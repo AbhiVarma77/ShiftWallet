@@ -60,3 +60,13 @@ export function shiftsOverlap(
   const bEnd = b.endAt ?? now;
   return a.startAt < bEnd && b.startAt < aEnd;
 }
+
+/**
+ * Paid seconds for a manual start/end pair ("HH:MM"): an end at or before the
+ * start means the shift ran past midnight; the unpaid break is subtracted.
+ */
+export function paidSecondsFor(start: string, end: string, unpaidMinutes: number): number {
+  const toMin = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5));
+  const span = ((toMin(end) - toMin(start) + 1440) % 1440 || 1440) * 60;
+  return Math.max(0, span - unpaidMinutes * 60);
+}

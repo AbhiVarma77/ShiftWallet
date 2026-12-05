@@ -16,6 +16,7 @@ import { Text } from '@/components/ui/Text';
 import { useDb } from '@/hooks/data';
 import { useSignOut } from '@/hooks/useSignOut';
 import { clearLocalAccountData } from '@/repositories/accountRepository';
+import { PROVIDER_LABELS } from '@/services/authService';
 import { DomainError } from '@/services/errors';
 import { changePassword, deleteAccount, profileFromUser, requestEmailChange, signInMethods, updateProfile } from '@/services/profileService';
 import { useAuthStore } from '@/store/authStore';
@@ -54,7 +55,6 @@ function Success({ message }: { message: string }) {
   );
 }
 
-const PROVIDER_LABELS: Record<string, string> = { email: 'Email & password', google: 'Google', apple: 'Apple' };
 
 export default function Account() {
   const t = useTheme();

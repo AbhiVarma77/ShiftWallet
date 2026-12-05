@@ -1,30 +1,42 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/Button';
 import { ChipRow, Segmented, TextField } from '@/components/ui/Controls';
-import { ErrorBanner, IconButton, Loading, Screen, Section } from '@/components/ui/Layout';
 import { confirm } from '@/components/ui/Dialog';
+import { Icon } from '@/components/ui/Icon';
+import { ErrorBanner, IconButton, Loading, TextLink } from '@/components/ui/Layout';
 import { Text } from '@/components/ui/Text';
-import { useJobs, useMutation, useToday } from '@/hooks/data';
+import { useJobs, useLive, useMutation, useToday } from '@/hooks/data';
+import { listPayRates } from '@/repositories/jobsRepository';
+import { paidSecondsFor, rateForDate } from '@/services/calculations/shifts';
 import { DomainError } from '@/services/errors';
 import { createManualShift } from '@/services/shiftService';
 import { useTheme } from '@/theme/ThemeProvider';
-import type { Job } from '@/types/domain';
+import type { Job, PayRate } from '@/types/domain';
+import { formatMoney, payForSeconds, roundMoney } from '@/utils/money';
+import { addDays, isValidLocalDate, normalizeTimeInput, parseDurationInput, timeToMinutes } from '@/utils/time';
 import type { ManualShiftInput } from '@/validation/schemas';
-import { addDays, formatDuration, isValidLocalDate, normalizeTimeInput, parseDurationInput, timeToMinutes } from '@/utils/time';
 
 type Mode = 'times' | 'duration';
+const BREAK_PRESETS = ['0', '15', '30', '60'];
 
 export default function ManualShift() {
   const jobs = useJobs();
-  if (jobs.loading) return <Loading />;
-  return <ManualShiftForm jobs={jobs.data ?? []} />;
+  const rates = useLive(async (db) => {
+    const out: Record<string, PayRate[]> = {};
+    for (const j of jobs.data ?? []) out[j.id] = await listPayRates(db, j.id);
+    return out;
+  }, [jobs.data]);
+  if (jobs.loading || (jobs.data?.length && rates.loading)) return <Loading />;
+  return <ManualShiftForm jobs={jobs.data ?? []} rates={rates.data ?? {}} />;
 }
 
-function ManualShiftForm({ jobs }: { jobs: Job[] }) {
+function ManualShiftForm({ jobs, rates }: { jobs: Job[]; rates: Record<string, PayRate[]> }) {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const today = useToday();
   const first = jobs[0];
   const [mode, setMode] = useState<Mode>('times');
@@ -36,9 +48,10 @@ function ManualShiftForm({ jobs }: { jobs: Job[] }) {
   const [paid, setPaid] = useState(String(Math.round((first?.defaultPaidBreakSeconds ?? 0) / 60)));
   const [unpaid, setUnpaid] = useState(String(Math.round((first?.defaultUnpaidBreakSeconds ?? 0) / 60)));
   const [notes, setNotes] = useState('');
+  const [more, setMore] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  /** Switching job applies that job's defaults (an event handler, not an effect). */
+  /** Switching employer applies that employer's defaults (an event handler, not an effect). */
   const setJobId = (id: string) => {
     setJobIdRaw(id);
     const j = jobs.find((x) => x.id === id);
@@ -49,26 +62,28 @@ function ManualShiftForm({ jobs }: { jobs: Job[] }) {
     setUnpaid(String(Math.round(j.defaultUnpaidBreakSeconds / 60)));
   };
 
-  const parsedDuration = parseDurationInput(duration);
+  const job = jobs.find((j) => j.id === jobId);
+  const rate = job && isValidLocalDate(date) ? rateForDate(rates[job.id] ?? [], date) : null;
+  const unpaidMin = Number(unpaid) || 0;
   const startN = normalizeTimeInput(start);
   const endN = normalizeTimeInput(end);
   const overnight = !!startN && !!endN && timeToMinutes(endN) <= timeToMinutes(startN);
-  const preview =
-    mode === 'times' && startN && endN
-      ? ((timeToMinutes(endN) - timeToMinutes(startN) + 1440) % 1440 || 1440) * 60
-      : mode === 'duration'
-        ? parsedDuration
-        : null;
+  const parsedDuration = parseDurationInput(duration);
+  const paidSeconds = mode === 'times' ? (startN && endN ? paidSecondsFor(startN, endN, unpaidMin) : null) : parsedDuration != null ? Math.max(0, parsedDuration - unpaidMin * 60) : null;
+  const currency = rate?.currency ?? job?.currency ?? 'GBP';
+  const pay = paidSeconds != null && rate ? roundMoney(payForSeconds(rate.hourlyRate, paidSeconds), currency) : null;
+  const hours = String(Number(((paidSeconds ?? 0) / 3600).toFixed(2)));
 
+  const breakOptions = BREAK_PRESETS.includes(unpaid) ? BREAK_PRESETS : [...BREAK_PRESETS, unpaid];
   const save = useMutation((db, input: ManualShiftInput, allowOverlap: boolean) => createManualShift(db, input, { allowOverlapWithOtherJobs: allowOverlap }));
 
   const submit = async (allowOverlap = false) => {
     setLocalError(null);
     if (!isValidLocalDate(date)) return setLocalError('Enter the date as YYYY-MM-DD.');
-    const common = { jobId: jobId || null, shiftDate: date, paidBreakMinutes: Number(paid) || 0, unpaidBreakMinutes: Number(unpaid) || 0, notes: notes.trim() || null };
+    const common = { jobId: jobId || null, shiftDate: date, paidBreakMinutes: Number(paid) || 0, unpaidBreakMinutes: unpaidMin, notes: notes.trim() || null };
     let input: ManualShiftInput;
     if (mode === 'times') {
-      if (!startN || !endN) return setLocalError('Enter times like 09:00, 9:30 or 5pm.');
+      if (!startN || !endN) return setLocalError('Enter times like 09:00, 9:30 or 17:00.');
       input = { mode: 'times', startTime: startN, endTime: endN, ...common };
     } else {
       if (parsedDuration == null) return setLocalError('Try a duration like "7h 45m", "5:30" or "8".');
@@ -82,7 +97,7 @@ function ManualShiftForm({ jobs }: { jobs: Job[] }) {
         save.setError(null);
         const ok = await confirm({
           title: 'Overlapping shift',
-          message: 'This overlaps a shift at another job. Did you really work both at the same time?',
+          message: 'This overlaps a shift at another employer. Did you really work both at the same time?',
           confirmLabel: 'Save anyway',
         });
         if (ok) submit(true);
@@ -91,53 +106,139 @@ function ManualShiftForm({ jobs }: { jobs: Job[] }) {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen title="Log a shift" right={<IconButton icon="close" label="Close" onPress={() => router.back()} />}>
-        <View style={{ gap: t.spacing.lg }}>
-          <Segmented label="Entry type" value={mode} onChange={setMode} options={[{ value: 'times', label: 'Start & end' }, { value: 'duration', label: 'Duration only' }]} />
-          {jobs.length > 0 ? (
-            <View style={{ gap: t.spacing.xs }}>
-              <Text variant="label" color="textSecondary">Job</Text>
-              <ChipRow value={jobId} onChange={setJobId} options={jobs.map((j) => ({ value: j.id, label: j.companyName, color: j.color }))} />
-            </View>
-          ) : (
-            <Text variant="caption" color="textSecondary">No jobs yet — this shift will be saved as unassigned. You can assign it later.</Text>
-          )}
-          <View style={{ gap: t.spacing.xs }}>
-            <TextField label="Date" value={date} onChangeText={setDate} placeholder="YYYY-MM-DD" maxLength={10} keyboardType="numbers-and-punctuation" />
-            <ChipRow value={date} onChange={setDate} options={[{ value: today, label: 'Today' }, { value: addDays(today, -1), label: 'Yesterday' }, { value: addDays(today, -2), label: '2 days ago' }]} />
-          </View>
-        </View>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.colors.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {/* Top bar */}
+      <View style={{ paddingTop: insets.top + t.spacing.md, paddingHorizontal: t.spacing.xl, paddingBottom: t.spacing.md, flexDirection: 'row', alignItems: 'center' }}>
+        <IconButton icon="close" label="Close" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+        <Text variant="heading" align="center" style={{ flex: 1 }} accessibilityRole="header">
+          Log a shift
+        </Text>
+        <View style={{ width: 44 }} />
+      </View>
 
-        <Section title={mode === 'times' ? 'Hours' : 'Duration'}>
-          {mode === 'times' ? (
-            <View style={{ flexDirection: 'row', gap: t.spacing.md }}>
-              <View style={{ flex: 1 }}><TextField label="Start" value={start} onChangeText={setStart} onBlur={() => startN && setStart(startN)} error={start.trim() && !startN ? 'Try 09:00 or 9am' : null} placeholder="09:00" maxLength={5} keyboardType="numbers-and-punctuation" testID="manual-start" /></View>
-              <View style={{ flex: 1 }}><TextField label="End" value={end} onChangeText={setEnd} onBlur={() => endN && setEnd(endN)} error={end.trim() && !endN ? 'Try 17:00 or 5pm' : null} placeholder="17:00" maxLength={5} keyboardType="numbers-and-punctuation" hint={overnight ? 'Ends next day' : undefined} testID="manual-end" /></View>
-            </View>
-          ) : (
-            <TextField label="Time worked" value={duration} onChangeText={setDuration} placeholder="e.g. 7h 45m" hint="Accepts 8, 5:30, 7h 45m, 5 hours 30 minutes" error={duration && parsedDuration == null ? 'Not a recognised duration.' : null} />
-          )}
-          <View style={{ flexDirection: 'row', gap: t.spacing.md }}>
-            <View style={{ flex: 1 }}><TextField label="Paid break (min)" value={paid} onChangeText={(v) => setPaid(v.replace(/\D/g, ''))} keyboardType="number-pad" /></View>
-            <View style={{ flex: 1 }}><TextField label="Unpaid break (min)" value={unpaid} onChangeText={(v) => setUnpaid(v.replace(/\D/g, ''))} keyboardType="number-pad" /></View>
-          </View>
-          {preview != null && (
-            <Text variant="label" color="textSecondary" numeric>
-              Net working time: {formatDuration(Math.max(0, preview - (Number(unpaid) || 0) * 60))}
+      <ScrollView contentContainerStyle={{ paddingHorizontal: t.spacing.xl, paddingBottom: t.spacing.xxl, gap: 18, width: '100%', maxWidth: 720, alignSelf: 'center' }} keyboardShouldPersistTaps="handled">
+        {/* Employer */}
+        <View style={{ gap: t.spacing.sm }}>
+          <Text variant="label">Employer</Text>
+          {jobs.length === 0 && (
+            <Text variant="small" color="textSecondary">
+              No employers yet, so this shift will be saved as unassigned. You can assign it later.
             </Text>
           )}
-        </Section>
+          {jobs.map((j) => {
+            const sel = j.id === jobId;
+            const r = rateForDate(rates[j.id] ?? [], isValidLocalDate(date) ? date : today);
+            return (
+              <Pressable
+                key={j.id}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: sel }}
+                accessibilityLabel={`${j.companyName}${r ? `, ${formatMoney(r.hourlyRate, r.currency)} per hour` : ''}`}
+                onPress={() => setJobId(j.id)}
+                style={{
+                  minHeight: 52,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: t.spacing.md,
+                  paddingHorizontal: t.spacing.lg,
+                  borderRadius: t.radius.lg,
+                  backgroundColor: sel ? t.colors.accentMuted : t.colors.card,
+                  borderWidth: sel ? 2 : 1,
+                  borderColor: sel ? t.colors.accent : t.colors.border,
+                }}>
+                <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: j.color }} />
+                <Text variant="bodyStrong" style={{ flex: 1 }} numberOfLines={1}>
+                  {j.companyName}
+                </Text>
+                {r && (
+                  <Text variant="meta" color="textTertiary" numeric>
+                    {formatMoney(r.hourlyRate, r.currency)}/hr
+                  </Text>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
 
-        <Section title="Notes">
-          <TextField label="Notes" value={notes} onChangeText={setNotes} multiline style={{ minHeight: 72, textAlignVertical: 'top' }} placeholder="Optional" />
-        </Section>
+        {/* Date */}
+        <View style={{ gap: t.spacing.sm }}>
+          <TextField label="Date" value={date} onChangeText={setDate} placeholder="YYYY-MM-DD" maxLength={10} keyboardType="numbers-and-punctuation" />
+          <ChipRow
+            value={date}
+            onChange={setDate}
+            options={[
+              { value: today, label: 'Today' },
+              { value: addDays(today, -1), label: 'Yesterday' },
+              { value: addDays(today, -2), label: '2 days ago' },
+            ]}
+          />
+        </View>
 
-        <View style={{ marginTop: t.spacing.xxl, gap: t.spacing.md }}>
+        {/* Times */}
+        {mode === 'times' ? (
+          <View style={{ flexDirection: 'row', gap: t.spacing.md }}>
+            <View style={{ flex: 1 }}>
+              <TextField label="Start" value={start} onChangeText={setStart} onBlur={() => startN && setStart(startN)} error={start.trim() && !startN ? 'Try 09:00' : null} placeholder="09:00" maxLength={5} keyboardType="numbers-and-punctuation" testID="manual-start" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <TextField label="End" value={end} onChangeText={setEnd} onBlur={() => endN && setEnd(endN)} error={end.trim() && !endN ? 'Try 17:00' : null} placeholder="17:00" maxLength={5} keyboardType="numbers-and-punctuation" hint={overnight ? 'Ends next day' : undefined} testID="manual-end" />
+            </View>
+          </View>
+        ) : (
+          <TextField label="Time worked" value={duration} onChangeText={setDuration} placeholder="e.g. 7h 45m" hint="Accepts 8, 5:30 or 7h 45m" error={duration && parsedDuration == null ? 'Not a recognised duration.' : null} />
+        )}
+
+        {/* Unpaid break */}
+        <View style={{ gap: t.spacing.sm }}>
+          <Text variant="label">Unpaid break</Text>
+          <Segmented label="Unpaid break" value={unpaid} onChange={setUnpaid} options={breakOptions.map((m) => ({ value: m, label: m === '0' ? 'None' : `${m} min` }))} />
+        </View>
+
+        <TextField label="Notes" value={notes} onChangeText={setNotes} multiline style={{ minHeight: 88, textAlignVertical: 'top', paddingTop: 12 }} placeholder="Optional" />
+
+        {/* Less common options */}
+        <View style={{ gap: t.spacing.md }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: more }}
+            onPress={() => setMore((m) => !m)}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 }}>
+            <Text variant="smallStrong" color="accent">
+              More options
+            </Text>
+            <View style={{ transform: [{ rotate: more ? '90deg' : '0deg' }] }}>
+              <Icon name="chevronRight" size={16} color={t.colors.accent} />
+            </View>
+          </Pressable>
+          {more && (
+            <View style={{ gap: t.spacing.md }}>
+              <TextField label="Paid break (minutes)" value={paid} onChangeText={(v) => setPaid(v.replace(/\D/g, ''))} keyboardType="number-pad" hint="Paid breaks count as working time." />
+              <TextLink label={mode === 'times' ? 'Enter total hours instead of times' : 'Enter start and end times instead'} onPress={() => setMode(mode === 'times' ? 'duration' : 'times')} />
+            </View>
+          )}
+        </View>
+      </ScrollView>
+
+      {/* Sticky footer */}
+      <View style={{ backgroundColor: t.colors.card, borderTopWidth: 1, borderTopColor: t.colors.border, paddingHorizontal: t.spacing.xl, paddingTop: t.spacing.lg, paddingBottom: insets.bottom + t.spacing.lg, gap: t.spacing.md }}>
+        <View style={{ width: '100%', maxWidth: 680, alignSelf: 'center', gap: t.spacing.md }}>
           {(localError || save.error) && <ErrorBanner message={(localError ?? save.error)!} />}
+          <View style={{ flexDirection: 'row', alignItems: 'center' }} accessible accessibilityLiveRegion="polite" accessibilityLabel={`${hours} hours paid${rate ? `, ${pay ? formatMoney(pay, currency) : ''}` : ''}`}>
+            <View style={{ flex: 1 }}>
+              <Text variant="bodyStrong" numeric>
+                {hours} hrs paid
+              </Text>
+              <Text variant="meta" color="textTertiary" numeric>
+                {rate ? `at ${formatMoney(rate.hourlyRate, rate.currency)}/hr` : 'No pay rate set'}
+              </Text>
+            </View>
+            <Text numeric style={{ fontFamily: t.fonts.displayBold, fontSize: 28, lineHeight: 34, letterSpacing: -0.5, color: t.colors.accent }}>
+              {pay ? formatMoney(pay, currency) : '—'}
+            </Text>
+          </View>
           <Button label="Save shift" size="lg" fullWidth onPress={() => submit(false)} loading={save.pending} testID="manual-save" />
         </View>
-      </Screen>
+      </View>
     </KeyboardAvoidingView>
   );
 }

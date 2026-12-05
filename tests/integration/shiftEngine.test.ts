@@ -2,7 +2,7 @@ import { migrate, LATEST_VERSION } from '@/database/migrations';
 import { listJobs, listPayRates } from '@/repositories/jobsRepository';
 import { getShift, listActiveShifts, listBreaks, listShifts } from '@/repositories/shiftsRepository';
 import { DomainError } from '@/services/errors';
-import { changePayRate, createJob, setJobActive, updateJobDetails } from '@/services/jobService';
+import { changePayRate, createJob, deleteJobPermanently, setJobActive, updateJobDetails } from '@/services/jobService';
 import {
   createManualShift,
   deleteBreak,
@@ -255,11 +255,58 @@ describe('editing and history', () => {
     expect(brks?.n).toBe(0);
 
     const queue = await db.getAllAsync<{ entity: string; operation: string; payload: string }>(
-      'SELECT entity, operation, payload FROM sync_queue WHERE entity IN (?, ?)',
+      'SELECT entity, operation, payload FROM sync_queue WHERE entity IN (?, ?) ORDER BY entity',
       ['shifts', 'breaks'],
     );
-    expect(queue).toEqual([{ entity: 'shifts', operation: 'delete', payload: JSON.stringify({ id: s.id }) }]);
+    // The cloud has no cascades, so the break needs its own id-only tombstone.
+    expect(queue).toHaveLength(2);
+    expect(queue.map((q) => [q.entity, q.operation])).toEqual([['breaks', 'delete'], ['shifts', 'delete']]);
+    expect(queue[1].payload).toBe(JSON.stringify({ id: s.id }));
     expect(JSON.stringify(queue)).not.toContain('private note');
+  });
+
+  it('permanently deletes a job with all its shifts, breaks and pay history, tombstoning every row for the cloud', async () => {
+    const { db, a, b } = await setup();
+    const s1 = await createManualShift(db, { mode: 'duration', jobId: a.id, shiftDate: '2026-11-02', durationSeconds: 4 * H, unpaidBreakMinutes: 30, notes: 'secret' }, {}, at(0));
+    const s2 = await createManualShift(db, { mode: 'duration', jobId: a.id, shiftDate: '2026-11-03', durationSeconds: 3 * H }, {}, at(0));
+    const other = await createManualShift(db, { mode: 'duration', jobId: b.id, shiftDate: '2026-11-02', durationSeconds: 2 * H }, {}, at(0));
+    await changePayRate(db, a.id, '13.00', '2026-11-05', {}, at(1));
+    const rateIds = (await listPayRates(db, a.id)).map((r) => r.id);
+    const breakIds = (await listBreaks(db, s1.id)).map((x) => x.id);
+
+    expect(await deleteJobPermanently(db, a.id, at(2))).toBe(2);
+
+    for (const [table, col] of [['jobs', 'id'], ['shifts', 'job_id'], ['job_pay_rates', 'job_id'], ['job_overtime_rules', 'job_id']] as const) {
+      const row = await db.getFirstAsync<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table} WHERE ${col} = ?`, [a.id]);
+      expect(row?.n).toBe(0);
+    }
+    expect(await getShift(db, other.id)).not.toBeNull();
+    expect((await listJobs(db, { includeArchived: true })).map((j) => j.id)).toEqual([b.id]);
+
+    const queue = await db.getAllAsync<{ entity: string; entity_id: string; operation: string; payload: string }>(
+      "SELECT entity, entity_id, operation, payload FROM sync_queue WHERE operation = 'delete'",
+    );
+    const ids = new Set(queue.map((q) => q.entity_id));
+    for (const id of [a.id, s1.id, s2.id, ...rateIds, ...breakIds]) expect(ids.has(id)).toBe(true);
+    expect(JSON.stringify(queue)).not.toContain('secret');
+    await expectCode(deleteJobPermanently(db, a.id, at(3)), 'JOB_NOT_FOUND');
+  });
+
+  it('moves a past shift to another date, carrying timed breaks along', async () => {
+    const { db, a } = await setup();
+    const day = (d: string, hhmm: string) => Date.parse(`${d}T${hhmm}:00Z`); // London is UTC in November
+    const s = await createManualShift(db, { mode: 'times', jobId: a.id, shiftDate: '2026-11-02', startTime: '09:00', endTime: '17:00' }, { timezone: TZ }, at(0));
+    await saveBreak(db, s.id, { breakType: 'unpaid', startAt: day('2026-11-02', '12:00'), endAt: day('2026-11-02', '12:30') }, at(0));
+
+    const moved = await editShift(db, s.id, { shiftDate: '2026-11-04', startAt: day('2026-11-04', '09:00'), endAt: day('2026-11-04', '17:00') }, {}, at(1));
+    expect(moved.shiftDate).toBe('2026-11-04');
+    expect(moved.netWorkSeconds).toBe(7.5 * H);
+    const [br] = await listBreaks(db, s.id);
+    expect(br.startAt).toBe(day('2026-11-04', '12:00'));
+
+    const d = await createManualShift(db, { mode: 'duration', jobId: a.id, shiftDate: '2026-11-01', durationSeconds: 2 * H }, {}, at(0));
+    expect((await editShift(db, d.id, { shiftDate: '2026-10-30' }, {}, at(1))).shiftDate).toBe('2026-10-30');
+    await expectCode(editShift(db, d.id, { shiftDate: '2026-13-40' }, {}, at(1)), 'INVALID_DATE');
   });
 
   it('can discard a running shift', async () => {

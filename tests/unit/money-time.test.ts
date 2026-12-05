@@ -1,4 +1,5 @@
 import { formatMoney, payForSeconds, roundMoney, sumMoney } from '@/utils/money';
+import { periodBuckets, periodRange, shiftAnchor } from '@/utils/periods';
 import {
   addDays,
   dayOfWeek,
@@ -116,5 +117,22 @@ describe('timezones and DST', () => {
     expect(toLocalDate(ms, 'UTC')).toBe('2026-07-01');
     expect(toLocalDate(ms, tz)).toBe('2026-07-02');
     expect(toLocalDate(ms, 'America/New_York')).toBe('2026-07-01');
+  });
+});
+
+describe('six-month period and chart buckets', () => {
+  it('covers the current month and the five before it', () => {
+    expect(periodRange('sixMonths', '2026-11-18', 1)).toEqual({ from: '2026-06-01', to: '2026-11-30' });
+    expect(shiftAnchor('sixMonths', '2026-11-18', -1)).toBe('2026-05-01');
+  });
+
+  it('buckets a week by day, a month by week and six months by month', () => {
+    expect(periodBuckets('week', '2026-11-23', '2026-11-29', 1)).toHaveLength(7);
+    const weeks = periodBuckets('month', '2026-11-01', '2026-11-30', 1);
+    expect(weeks[0]).toEqual({ key: '2026-10-26', from: '2026-11-01', to: '2026-11-01' });
+    expect(weeks.at(-1)).toEqual({ key: '2026-11-30', from: '2026-11-30', to: '2026-11-30' });
+    expect(periodBuckets('sixMonths', '2026-06-01', '2026-11-30', 1).map((b) => b.key)).toEqual([
+      '2026-06-01', '2026-07-01', '2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01',
+    ]);
   });
 });

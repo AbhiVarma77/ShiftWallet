@@ -1,5 +1,5 @@
 /**
- * Core domain types for ShiftMate.
+ * Core domain types for ShiftWallet.
  *
  * Conventions (see docs/DECISIONS.md):
  * - All instants are UTC epoch milliseconds (`EpochMs`).

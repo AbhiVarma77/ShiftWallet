@@ -1,56 +1,42 @@
 /**
- * Sign-up screen
- * ──────────────
+ * Sign-up screen (step 1 of 3)
+ * ────────────────────────────
  * Supports:
  *  • Email + password account creation
- *  • Sign up with Google (OAuth)
- *  • Sign up with Apple (native, iOS only)
+ *  • Social sign-up: Google, Apple, Microsoft, GitHub, Facebook
+ *    (components/auth/SocialSignIn — first sign-in creates the account)
  *
  * On success Supabase sends a confirmation email; a banner guides the user.
  */
-import * as AppleAuthentication from 'expo-apple-authentication';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  View,
-} from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, View } from 'react-native';
 
+import { AuthDivider, AuthShell } from '@/components/auth/AuthShell';
+import { SocialSignIn } from '@/components/auth/SocialSignIn';
 import { Button } from '@/components/ui/Button';
+import { PasswordField, StepProgress, TextField } from '@/components/ui/Controls';
 import { showAlert } from '@/components/ui/Dialog';
 import { Icon } from '@/components/ui/Icon';
+import { IconTile } from '@/components/ui/Layout';
 import { Text } from '@/components/ui/Text';
 import { supabase } from '@/lib/supabase';
-import { oauthRedirectUrl, signInWithGoogle } from '@/services/authService';
+import { authErrorMessage, oauthRedirectUrl } from '@/services/authService';
 import { useTheme } from '@/theme/ThemeProvider';
 
 WebBrowser.maybeCompleteAuthSession();
 
 export default function SignUp() {
   const t = useTheme();
-  const insets = useSafeAreaInsets();
-  const c = t.colors;
-
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [agreed, setAgreed] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
   const [pendingConfirmation, setPendingConfirmation] = useState(false);
 
-  // -------------------------------------------------------------------------
-  // Email / password sign-up
-  // -------------------------------------------------------------------------
   const handleEmailSignUp = async () => {
     if (!name.trim()) {
       await showAlert('Missing name', 'Please enter your full name.');
@@ -68,6 +54,10 @@ export default function SignUp() {
       await showAlert('Passwords do not match', 'Please make sure both passwords are the same.');
       return;
     }
+    if (!agreed) {
+      await showAlert('Terms not accepted', 'Please agree to the Terms and Privacy Policy to create your account.');
+      return;
+    }
 
     setLoading(true);
     try {
@@ -80,271 +70,91 @@ export default function SignUp() {
       // If email confirmation is required the session won't be set yet.
       setPendingConfirmation(true);
     } catch (e: unknown) {
-      await showAlert('Sign-up failed', e instanceof Error ? e.message : 'Please try again.');
+      await showAlert('Sign-up failed', authErrorMessage(e));
     } finally {
       setLoading(false);
     }
   };
 
-  // -------------------------------------------------------------------------
-  // Google OAuth
-  // -------------------------------------------------------------------------
-  const handleGoogleSignUp = async () => {
-    setLoading(true);
-    try {
-      if (await signInWithGoogle()) router.replace('/');
-    } catch (e: unknown) {
-      await showAlert('Google sign-up failed', e instanceof Error ? e.message : 'Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // -------------------------------------------------------------------------
-  // Apple Sign-In (iOS only)
-  // -------------------------------------------------------------------------
-  const handleAppleSignUp = async () => {
-    setLoading(true);
-    try {
-      const credential = await AppleAuthentication.signInAsync({
-        requestedScopes: [
-          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
-          AppleAuthentication.AppleAuthenticationScope.EMAIL,
-        ],
-      });
-      if (!credential.identityToken) throw new Error('No identity token from Apple');
-
-      const { error } = await supabase.auth.signInWithIdToken({
-        provider: 'apple',
-        token: credential.identityToken,
-      });
-      if (error) throw error;
-    } catch (e: unknown) {
-      if ((e as { code?: string }).code === 'ERR_REQUEST_CANCELED') return;
-      await showAlert('Apple sign-up failed', e instanceof Error ? e.message : 'Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // -------------------------------------------------------------------------
-  // Render — confirmation banner
-  // -------------------------------------------------------------------------
   if (pendingConfirmation) {
     return (
-      <View
-        style={{ flex: 1, backgroundColor: c.background, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 20 }}
-      >
-        <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: c.accentMuted, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name="email" size={32} color={c.accent} />
+      <AuthShell>
+        <View style={{ gap: t.spacing.xl }}>
+          <IconTile icon="email" size={56} background={t.colors.positiveMuted} color={t.colors.positiveText} />
+          <View style={{ gap: 6 }}>
+            <Text variant="title" accessibilityRole="header">
+              Check your email
+            </Text>
+            <Text variant="bodyLarge" color="textSecondary">
+              We sent a confirmation link to <Text variant="bodyStrong">{email}</Text>. Open it to activate your account, then come back and log in.
+            </Text>
+          </View>
+          <Button label="Go to log in" size="lg" fullWidth onPress={() => router.replace('/auth/sign-in')} />
         </View>
-        <Text variant="title" align="center">
-          Check your email
-        </Text>
-        <Text variant="body" color="textSecondary" align="center" style={{ maxWidth: 320 }}>
-          We sent a confirmation link to{'\n'}
-          <Text variant="bodyStrong">{email}</Text>
-          {'\n\n'}Open it to activate your account, then come back to sign in.
-        </Text>
-        <Button label="Go to sign in" fullWidth onPress={() => router.replace('/auth/sign-in')} />
-      </View>
+      </AuthShell>
     );
   }
 
-  // -------------------------------------------------------------------------
-  // Render — form
-  // -------------------------------------------------------------------------
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView
-        contentContainerStyle={[
-          styles.scroll,
-          { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 32, backgroundColor: c.background },
-        ]}
-        keyboardShouldPersistTaps="handled"
-      >
-        {/* Back */}
-        {router.canGoBack() && (
-          <Pressable onPress={() => router.back()} style={styles.back} hitSlop={12}>
-            <Icon name="back" size={22} color={c.text} />
-          </Pressable>
-        )}
-
-        {/* Logo */}
-        <Animated.View entering={FadeInDown.duration(400)} style={styles.logoRow}>
-          <View style={[styles.logoBox, { backgroundColor: c.accent }]}>
-            <Icon name="clock" size={18} color={c.onAccent} />
-          </View>
-          <Text variant="heading">ShiftMate</Text>
-        </Animated.View>
-
-        {/* Title */}
-        <Animated.View entering={FadeInDown.delay(60).duration(400)} style={{ gap: 6, marginTop: 32 }}>
-          <Text variant="display">Create account</Text>
-          <Text variant="body" color="textSecondary">
-            Track your hours, breaks and pay across all your jobs. Your records are saved to your account and follow you to any phone.
+    <AuthShell>
+      <View style={{ gap: t.spacing.lg }}>
+        <StepProgress step={1} />
+        <View style={{ gap: 6 }}>
+          <Text style={{ fontFamily: t.fonts.displayBold, fontSize: 32, lineHeight: 38, letterSpacing: -0.8, color: t.colors.text }} accessibilityRole="header">
+            Create your account
           </Text>
-        </Animated.View>
-
-        {/* Form */}
-        <Animated.View entering={FadeInDown.delay(120).duration(400)} style={{ gap: 12, marginTop: 32 }}>
-          {/* Full name */}
-          <View style={[styles.inputWrap, { borderColor: c.border, backgroundColor: c.card }]}>
-            <Icon name="person" size={18} color={c.textTertiary} />
-            <TextInput
-              style={[styles.input, { color: c.text }]}
-              placeholder="Full name"
-              placeholderTextColor={c.textTertiary}
-              value={name}
-              onChangeText={setName}
-              autoComplete="name"
-              autoCapitalize="words"
-            />
-          </View>
-
-          {/* Email */}
-          <View style={[styles.inputWrap, { borderColor: c.border, backgroundColor: c.card }]}>
-            <Icon name="email" size={18} color={c.textTertiary} />
-            <TextInput
-              style={[styles.input, { color: c.text }]}
-              placeholder="Email address"
-              placeholderTextColor={c.textTertiary}
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="email"
-            />
-          </View>
-
-          {/* Password */}
-          <View style={[styles.inputWrap, { borderColor: c.border, backgroundColor: c.card }]}>
-            <Icon name="lock" size={18} color={c.textTertiary} />
-            <TextInput
-              style={[styles.input, { color: c.text }]}
-              placeholder="Password (min 8 characters)"
-              placeholderTextColor={c.textTertiary}
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry={!showPassword}
-              autoComplete="new-password"
-            />
-            <Pressable onPress={() => setShowPassword((s) => !s)} hitSlop={8}>
-              <Icon name={showPassword ? 'eye-off' : 'eye'} size={18} color={c.textTertiary} />
-            </Pressable>
-          </View>
-
-          {/* Confirm password */}
-          <View style={[styles.inputWrap, { borderColor: c.border, backgroundColor: c.card }]}>
-            <Icon name="lock" size={18} color={c.textTertiary} />
-            <TextInput
-              style={[styles.input, { color: c.text }]}
-              placeholder="Confirm password"
-              placeholderTextColor={c.textTertiary}
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
-              secureTextEntry={!showConfirm}
-              autoComplete="new-password"
-            />
-            <Pressable onPress={() => setShowConfirm((s) => !s)} hitSlop={8}>
-              <Icon name={showConfirm ? 'eye-off' : 'eye'} size={18} color={c.textTertiary} />
-            </Pressable>
-          </View>
-
-          <Button
-            label="Create account"
-            size="lg"
-            fullWidth
-            onPress={handleEmailSignUp}
-            loading={loading}
-          />
-        </Animated.View>
-
-        {/* Divider */}
-        <Animated.View entering={FadeInDown.delay(180).duration(400)} style={[styles.dividerRow, { marginTop: 24 }]}>
-          <View style={[styles.dividerLine, { backgroundColor: c.border }]} />
-          <Text variant="caption" color="textTertiary">
-            or sign up with
+          <Text variant="bodyLarge" color="textSecondary">
+            Free to start. Your shifts stay synced across your devices.
           </Text>
-          <View style={[styles.dividerLine, { backgroundColor: c.border }]} />
-        </Animated.View>
+        </View>
+      </View>
 
-        {/* OAuth buttons */}
-        <Animated.View entering={FadeInDown.delay(240).duration(400)} style={{ gap: 12, marginTop: 16 }}>
-          <Pressable
-            onPress={handleGoogleSignUp}
-            disabled={loading}
-            style={[styles.oauthBtn, { backgroundColor: c.card, borderColor: c.border }]}
-          >
-            <GoogleLogo />
-            <Text variant="bodyStrong">Continue with Google</Text>
-          </Pressable>
+      <SocialSignIn mode="sign-up" disabled={loading} />
+      <AuthDivider label="or with email" />
 
-          {Platform.OS === 'ios' && (
-            <AppleAuthentication.AppleAuthenticationButton
-              buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_UP}
-              buttonStyle={
-                t.scheme === 'dark'
-                  ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
-                  : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
-              }
-              cornerRadius={t.radius.md}
-              style={{ width: '100%', height: 56 }}
-              onPress={handleAppleSignUp}
-            />
-          )}
-        </Animated.View>
+      <View style={{ gap: t.spacing.lg }}>
+        <TextField label="Full name" value={name} onChangeText={setName} placeholder="Alex Morgan" autoComplete="name" autoCapitalize="words" testID="signup-name" />
+        <TextField label="Email" value={email} onChangeText={setEmail} placeholder="you@example.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" testID="signup-email" />
+        <PasswordField label="Password" value={password} onChangeText={setPassword} placeholder="At least 8 characters" autoComplete="new-password" testID="signup-password" />
+        <PasswordField label="Confirm password" value={confirmPassword} onChangeText={setConfirmPassword} autoComplete="new-password" testID="signup-confirm" />
 
-        {/* Footer */}
-        <Animated.View entering={FadeInDown.delay(300).duration(400)} style={{ marginTop: 32, alignItems: 'center', gap: 4 }}>
-          <Text variant="caption" color="textTertiary">
-            Already have an account?
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: agreed }}
+          accessibilityLabel="I agree to the Terms and Privacy Policy"
+          onPress={() => setAgreed((a) => !a)}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.md, minHeight: 44 }}>
+          <View
+            style={{
+              width: 24,
+              height: 24,
+              borderRadius: 6,
+              borderWidth: 1.5,
+              borderColor: agreed ? t.colors.accent : t.colors.borderStrong,
+              backgroundColor: agreed ? t.colors.accent : t.colors.card,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}>
+            {agreed && <Icon name="check" size={16} color={t.colors.onAccent} strokeWidth={3} />}
+          </View>
+          <Text variant="small" color="textSecondary" style={{ flex: 1 }}>
+            I agree to the <Text variant="smallStrong" color="accent">Terms</Text> and <Text variant="smallStrong" color="accent">Privacy Policy</Text>
           </Text>
-          <Pressable onPress={() => router.push('/auth/sign-in')} hitSlop={8}>
-            <Text variant="bodyStrong" color="accent">
-              Sign in
-            </Text>
-          </Pressable>
-        </Animated.View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        </Pressable>
+
+        <Button label="Create account" size="lg" fullWidth onPress={handleEmailSignUp} loading={loading} testID="signup-submit" />
+      </View>
+
+      <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <Text variant="small" color="textSecondary">
+          Already have an account?
+        </Text>
+        <Pressable accessibilityRole="link" onPress={() => router.push('/auth/sign-in')} hitSlop={12}>
+          <Text variant="smallStrong" color="accent">
+            Log in
+          </Text>
+        </Pressable>
+      </View>
+    </AuthShell>
   );
 }
-
-function GoogleLogo() {
-  return (
-    <View style={{ width: 20, height: 20, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontSize: 16, fontFamily: 'Inter_700Bold', color: '#4285F4' }}>G</Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: 24, flexGrow: 1 },
-  back: { marginBottom: 8 },
-  logoRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  logoBox: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  inputWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
-    height: 56,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  input: { flex: 1, fontSize: 15, fontFamily: 'Inter_400Regular' },
-  dividerRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  dividerLine: { flex: 1, height: StyleSheet.hairlineWidth },
-  oauthBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    height: 56,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-});
-

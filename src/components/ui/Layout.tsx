@@ -1,15 +1,7 @@
 import { router } from 'expo-router';
-import type { ReactNode } from 'react';
-import {
-  ActivityIndicator,
-  Platform,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  View,
-  type ViewStyle,
-} from 'react-native';
+import { type ReactNode, useEffect } from 'react';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme/ThemeProvider';
@@ -18,7 +10,10 @@ import { HIT_TARGET } from '@/theme/tokens';
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
 
-/** Standard scrollable screen with safe-area padding and optional large title. */
+/** Breathing room above the tab bar (its raised + button overlaps by 24px). */
+export const TAB_BAR_SPACE = 40;
+
+/** Scrollable screen: subtle background, 20px gutters, optional title row. */
 export function Screen({
   title,
   subtitle,
@@ -29,6 +24,7 @@ export function Screen({
   onRefresh,
   refreshing,
   contentStyle,
+  inTabs = true,
 }: {
   title?: string;
   subtitle?: string;
@@ -39,32 +35,44 @@ export function Screen({
   onRefresh?: () => void;
   refreshing?: boolean;
   contentStyle?: ViewStyle;
+  /** Leave room for the tab bar (screens outside the tabs pass false). */
+  inTabs?: boolean;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const header = (title || back || right) && (
-    <View style={{ gap: t.spacing.xs, marginBottom: t.spacing.xl }}>
-      {(back || right) && (
-        <View style={styles.headerRow}>
-          {back ? <IconButton icon="back" label="Go back" onPress={() => router.back()} /> : <View />}
-          {right}
-        </View>
-      )}
-      {subtitle && <Text variant="label" color="textSecondary">{subtitle}</Text>}
-      {title && <Text variant="display" accessibilityRole="header">{title}</Text>}
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.md, marginBottom: 18 }}>
+      {back && <IconButton icon="back" label="Go back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />}
+      <View style={{ flex: 1, gap: 2 }}>
+        {title && (
+          <Text variant="display" accessibilityRole="header" numberOfLines={2}>
+            {title}
+          </Text>
+        )}
+        {subtitle && (
+          <Text variant="small" color="textTertiary">
+            {subtitle}
+          </Text>
+        )}
+      </View>
+      {right}
     </View>
   );
   const padding: ViewStyle = {
-    // On web, native tabs render as a top bar; leave room for it.
-    paddingTop: insets.top + t.spacing.md + (Platform.OS === 'web' && !back ? 64 : 0),
-    paddingBottom: insets.bottom + 120,
+    paddingTop: insets.top + t.spacing.lg,
+    paddingBottom: insets.bottom + (inTabs && !back ? TAB_BAR_SPACE : t.spacing.xxxl),
     paddingHorizontal: t.spacing.xl,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
   };
   if (!scroll) {
     return (
-      <View style={[{ flex: 1, backgroundColor: t.colors.background }, padding, contentStyle]}>
-        {header}
-        {children}
+      <View style={{ flex: 1, backgroundColor: t.colors.background }}>
+        <View style={[{ flex: 1 }, padding, contentStyle]}>
+          {header}
+          {children}
+        </View>
       </View>
     );
   }
@@ -80,6 +88,7 @@ export function Screen({
   );
 }
 
+/** White card, radius 18, 16px padding, hairline border and a very soft shadow. */
 export function Card({ children, style, padded = true }: { children: ReactNode; style?: ViewStyle; padded?: boolean }) {
   const t = useTheme();
   return (
@@ -87,16 +96,12 @@ export function Card({ children, style, padded = true }: { children: ReactNode; 
       style={[
         {
           backgroundColor: t.colors.card,
-          borderRadius: t.radius.xl,
-          borderWidth: StyleSheet.hairlineWidth,
+          borderRadius: t.radius.card,
+          borderWidth: 1,
           borderColor: t.colors.border,
           padding: padded ? t.spacing.lg : 0,
-          shadowColor: t.colors.shadow,
-          shadowOpacity: t.scheme === 'dark' ? 0 : 0.04,
-          shadowRadius: 12,
-          shadowOffset: { width: 0, height: 4 },
-          elevation: t.scheme === 'dark' ? 0 : 1,
         },
+        t.scheme === 'light' && t.shadows.card,
         style,
       ]}>
       {children}
@@ -104,12 +109,13 @@ export function Card({ children, style, padded = true }: { children: ReactNode; 
   );
 }
 
+/** Section with an 18px title and an optional link on the right. */
 export function Section({ title, action, children, style }: { title: string; action?: ReactNode; children: ReactNode; style?: ViewStyle }) {
   const t = useTheme();
   return (
-    <View style={[{ marginTop: t.spacing.xxl, gap: t.spacing.md }, style]}>
+    <View style={[{ marginTop: 18, gap: t.spacing.md }, style]}>
       <View style={styles.headerRow}>
-        <Text variant="overline" color="textSecondary" accessibilityRole="header">
+        <Text variant="heading" accessibilityRole="header">
           {title}
         </Text>
         {action}
@@ -119,26 +125,52 @@ export function Section({ title, action, children, style }: { title: string; act
   );
 }
 
-export function IconButton({ icon, label, onPress, tone = 'default' }: { icon: IconName; label: string; onPress: () => void; tone?: 'default' | 'accent' }) {
+/** Small uppercase label used above grouped lists. */
+export function GroupLabel({ children }: { children: string }) {
+  const t = useTheme();
+  return (
+    <Text variant="overline" color="textTertiary" style={{ textTransform: 'uppercase', marginTop: t.spacing.xxl, marginBottom: t.spacing.sm, marginLeft: 4 }} accessibilityRole="header">
+      {children}
+    </Text>
+  );
+}
+
+/** Navy text link ("See all", "Details", "Manage"). */
+export function TextLink({ label, onPress, accessibilityLabel, color }: { label: string; onPress: () => void; accessibilityLabel?: string; color?: string }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={accessibilityLabel ?? label}
+      onPress={onPress}
+      hitSlop={12}
+      style={({ pressed }) => ({ minHeight: HIT_TARGET - 12, justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}>
+      <Text variant="smallStrong" style={{ color: color ?? t.colors.accent }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function IconButton({ icon, label, onPress, tone = 'default', size = HIT_TARGET }: { icon: IconName; label: string; onPress: () => void; tone?: 'default' | 'accent'; size?: number }) {
   const t = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      hitSlop={6}
+      hitSlop={Math.max(0, (HIT_TARGET - size) / 2)}
       style={({ pressed }) => ({
-        width: 40,
-        height: 40,
-        borderRadius: t.radius.pill,
+        width: size,
+        height: size,
+        borderRadius: t.radius.md,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: tone === 'accent' ? t.colors.accentMuted : t.colors.card,
-        borderWidth: StyleSheet.hairlineWidth,
+        backgroundColor: tone === 'accent' ? t.colors.accent : pressed ? t.colors.surface : t.colors.card,
+        borderWidth: tone === 'accent' ? 0 : 1,
         borderColor: t.colors.border,
-        opacity: pressed ? 0.7 : 1,
       })}>
-      <Icon name={icon} size={18} color={tone === 'accent' ? t.colors.accent : t.colors.text} />
+      <Icon name={icon} size={20} color={tone === 'accent' ? t.colors.onAccent : t.colors.accent} />
     </Pressable>
   );
 }
@@ -149,6 +181,7 @@ export function ListRow({
   value,
   valueSub,
   leading,
+  trailing,
   onPress,
   showChevron = !!onPress,
   last,
@@ -159,6 +192,7 @@ export function ListRow({
   value?: string;
   valueSub?: string;
   leading?: ReactNode;
+  trailing?: ReactNode;
   onPress?: () => void;
   showChevron?: boolean;
   last?: boolean;
@@ -173,41 +207,73 @@ export function ListRow({
           minHeight: HIT_TARGET + 12,
           paddingVertical: t.spacing.md,
           gap: t.spacing.md,
-          borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth,
-          borderBottomColor: t.colors.border,
+          borderBottomWidth: last ? 0 : 1,
+          borderBottomColor: t.colors.divider,
         },
       ]}>
       {leading}
       <View style={{ flex: 1, gap: 2 }}>
-        <Text variant="bodyStrong" numberOfLines={1}>{title}</Text>
-        {subtitle && <Text variant="caption" color="textSecondary" numberOfLines={2}>{subtitle}</Text>}
+        <Text variant="bodyStrong" numberOfLines={1}>
+          {title}
+        </Text>
+        {subtitle && (
+          <Text variant="meta" color="textTertiary" numberOfLines={2}>
+            {subtitle}
+          </Text>
+        )}
       </View>
       {(value || valueSub) && (
         <View style={{ alignItems: 'flex-end', gap: 2 }}>
-          {value && <Text variant="bodyStrong" numeric>{value}</Text>}
-          {valueSub && <Text variant="caption" color="textSecondary" numeric>{valueSub}</Text>}
+          {value && (
+            <Text variant="smallStrong" numeric>
+              {value}
+            </Text>
+          )}
+          {valueSub && (
+            <Text variant="caption" color="textTertiary" numeric>
+              {valueSub}
+            </Text>
+          )}
         </View>
       )}
-      {showChevron && <Icon name="chevronRight" size={14} color={t.colors.textTertiary} />}
+      {trailing}
+      {showChevron && <Icon name="chevronRight" size={18} color={t.colors.iconInactive} />}
     </View>
   );
   if (!onPress) return body;
   return (
-    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={[title, subtitle, value].filter(Boolean).join(', ')} onPress={onPress} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={[title, subtitle, value].filter(Boolean).join(', ')}
+      onPress={onPress}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
       {body}
     </Pressable>
+  );
+}
+
+/** 40–48px tinted square holding an icon. */
+export function IconTile({ icon, size = 40, color, background }: { icon: IconName; size?: number; color?: string; background?: string }) {
+  const t = useTheme();
+  return (
+    <View style={{ width: size, height: size, borderRadius: t.radius.md, backgroundColor: background ?? t.colors.accentMuted, alignItems: 'center', justifyContent: 'center' }}>
+      <Icon name={icon} size={Math.round(size * 0.5)} color={color ?? t.colors.accent} />
+    </View>
   );
 }
 
 export function EmptyState({ icon, title, message, action }: { icon: IconName; title: string; message: string; action?: ReactNode }) {
   const t = useTheme();
   return (
-    <View style={{ alignItems: 'center', paddingVertical: t.spacing.huge, paddingHorizontal: t.spacing.xl, gap: t.spacing.md }}>
-      <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: t.colors.accentMuted, alignItems: 'center', justifyContent: 'center' }}>
-        <Icon name={icon} size={24} color={t.colors.accent} />
-      </View>
-      <Text variant="heading" align="center">{title}</Text>
-      <Text variant="body" color="textSecondary" align="center">{message}</Text>
+    <View style={{ alignItems: 'center', paddingVertical: t.spacing.xxxl, paddingHorizontal: t.spacing.xl, gap: t.spacing.md }}>
+      <IconTile icon={icon} size={56} />
+      <Text variant="heading" align="center">
+        {title}
+      </Text>
+      <Text variant="small" color="textSecondary" align="center">
+        {message}
+      </Text>
       {action && <View style={{ marginTop: t.spacing.sm }}>{action}</View>}
     </View>
   );
@@ -222,12 +288,39 @@ export function Loading() {
   );
 }
 
+/** Pulsing placeholder in the shape of the content that is loading. */
+export function Skeleton({ height = 16, width = '100%', radius, style }: { height?: number; width?: ViewStyle['width']; radius?: number; style?: ViewStyle }) {
+  const t = useTheme();
+  const reduce = useReducedMotion();
+  const o = useSharedValue(1);
+  useEffect(() => {
+    if (!reduce) o.value = withRepeat(withTiming(0.5, { duration: 800 }), -1, true);
+  }, [o, reduce]);
+  const anim = useAnimatedStyle(() => ({ opacity: o.value }));
+  return <Animated.View aria-hidden style={[{ height, width, borderRadius: radius ?? t.radius.sm, backgroundColor: t.colors.surface }, anim, style]} />;
+}
+
+/** A card-shaped skeleton with a few lines. */
+export function SkeletonCard({ lines = 3, height }: { lines?: number; height?: number }) {
+  const t = useTheme();
+  return (
+    <Card style={{ gap: t.spacing.md, minHeight: height }}>
+      <Skeleton width="40%" height={14} />
+      {Array.from({ length: lines }, (_, i) => (
+        <Skeleton key={i} width={i === lines - 1 ? '70%' : '100%'} height={18} />
+      ))}
+    </Card>
+  );
+}
+
 export function ErrorBanner({ message }: { message: string }) {
   const t = useTheme();
   return (
     <View accessibilityRole="alert" style={{ flexDirection: 'row', gap: t.spacing.sm, alignItems: 'center', backgroundColor: t.colors.dangerMuted, padding: t.spacing.md, borderRadius: t.radius.md }}>
-      <Icon name="warning" size={16} color={t.colors.danger} />
-      <Text variant="label" color="danger" style={{ flex: 1 }}>{message}</Text>
+      <Icon name="warning" size={18} color={t.colors.danger} />
+      <Text variant="small" color="danger" style={{ flex: 1 }}>
+        {message}
+      </Text>
     </View>
   );
 }

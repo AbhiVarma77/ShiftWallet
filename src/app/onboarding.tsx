@@ -1,76 +1,171 @@
+/**
+ * Onboarding after sign-up (step 1 is creating the account):
+ *  2. Add your first employer (or skip).
+ *  3. You're all set (web only; the phone app goes straight in after step 2).
+ */
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
-import Animated, { FadeInDown, FadeInRight } from 'react-native-reanimated';
+import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Logo } from '@/components/brand/Logo';
 import { Button } from '@/components/ui/Button';
-import { Icon, type IconName } from '@/components/ui/Icon';
+import { ColorSwatches, StepProgress, TextField } from '@/components/ui/Controls';
+import { Icon } from '@/components/ui/Icon';
+import { Card, ErrorBanner, TextLink } from '@/components/ui/Layout';
 import { Text } from '@/components/ui/Text';
-import { useDb } from '@/hooks/data';
+import { useDb, useMutation } from '@/hooks/data';
+import { displayNameFromUser } from '@/services/authService';
+import { createJob } from '@/services/jobService';
+import { useAuthStore } from '@/store/authStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useTheme } from '@/theme/ThemeProvider';
-
-const SLIDES: { icon: IconName; title: string; body: string }[] = [
-  { icon: 'timer', title: 'Track every hour', body: 'One tap to start and stop. Your timer survives closing the app or restarting your phone.' },
-  { icon: 'briefcase', title: 'All your jobs, one place', body: 'Separate employers, rates, schedules and records — never mixed up.' },
-  { icon: 'money', title: 'Know what you have earned', body: 'Accurate gross estimates with overtime and historical pay rates.' },
-  { icon: 'analytics', title: 'See the bigger picture', body: 'Daily, weekly and monthly reports, plus comparisons between periods and employers.' },
-  { icon: 'lock', title: 'Safe in your account', body: 'Everything is saved on this device and backed up to your account, so it follows you to any phone or browser.' },
-];
+import { JOB_COLORS } from '@/theme/tokens';
+import type { Job } from '@/types/domain';
+import { formatMoney } from '@/utils/money';
 
 export default function Onboarding() {
   const t = useTheme();
   const db = useDb();
   const insets = useSafeAreaInsets();
+  const user = useAuthStore((s) => s.user);
+  const currency = useSettingsStore((s) => s.settings.defaultCurrency);
   const update = useSettingsStore((s) => s.update);
-  const [i, setI] = useState(0);
-  const slide = SLIDES[i];
-  const last = i === SLIDES.length - 1;
+  const [step, setStep] = useState<2 | 3>(2);
+  const [name, setName] = useState('');
+  const [rate, setRate] = useState('');
+  const [color, setColor] = useState<string>(JOB_COLORS[0]);
+  const [created, setCreated] = useState<Job | null>(null);
 
-  const finish = async () => {
+  const finish = async (then?: () => void) => {
     await update(db, 'onboardingComplete', true);
     router.replace('/(tabs)');
-    router.push('/jobs/form');
+    then?.();
   };
 
+  const rateValue = rate.trim().replace(/^£/, '').replace(',', '.');
+  const rateOk = /^\d+(\.\d{1,2})?$/.test(rateValue);
+  const save = useMutation((d) => createJob(d, { companyName: name, hourlyRate: rateValue, currency, color }));
+  const submit = async () => {
+    const job = await save.run().catch(() => undefined);
+    if (!job) return;
+    if (Platform.OS === 'web') {
+      setCreated(job);
+      setStep(3);
+    } else {
+      await finish();
+    }
+  };
+
+  const firstName = displayNameFromUser(user, { fallbackToEmail: false }).split(' ')[0];
+
   return (
-    <View style={{ flex: 1, backgroundColor: t.colors.background, paddingTop: insets.top + t.spacing.xxl, paddingBottom: insets.bottom + t.spacing.xl, paddingHorizontal: t.spacing.xxl }}>
-      <Animated.View entering={FadeInDown.duration(400)} style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm }}>
-        <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: t.colors.accent, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name="clock" size={18} color={t.colors.onAccent} />
-        </View>
-        <Text variant="heading">ShiftMate</Text>
-      </Animated.View>
-
-      <View style={{ flex: 1, justifyContent: 'center', gap: t.spacing.xl }}>
-        <Animated.View key={i} entering={FadeInRight.duration(320)} style={{ gap: t.spacing.xl }}>
-          <View style={{ width: 72, height: 72, borderRadius: 22, backgroundColor: t.colors.accentMuted, alignItems: 'center', justifyContent: 'center' }}>
-            <Icon name={slide.icon} size={32} color={t.colors.accent} />
-          </View>
-          <Text variant="display" accessibilityRole="header">{slide.title}</Text>
-          <Text variant="body" color="textSecondary" style={{ fontSize: 17, lineHeight: 26 }}>{slide.body}</Text>
-        </Animated.View>
-        <View style={{ flexDirection: 'row', gap: 6 }} accessibilityLabel={`Step ${i + 1} of ${SLIDES.length}`}>
-          {SLIDES.map((_, k) => (
-            <View key={k} style={{ height: 6, width: k === i ? 22 : 6, borderRadius: 3, backgroundColor: k === i ? t.colors.accent : t.colors.borderStrong }} />
-          ))}
-        </View>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.colors.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View style={{ paddingTop: insets.top + t.spacing.md, paddingHorizontal: t.spacing.xl, paddingBottom: t.spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: t.colors.card, borderBottomWidth: 1, borderBottomColor: t.colors.border }}>
+        <Logo size={28} />
+        {step === 2 && <TextLink label="Skip for now" accessibilityLabel="Skip adding an employer for now" onPress={() => finish()} />}
       </View>
 
-      <View style={{ gap: t.spacing.md }}>
-        {last ? (
-          <>
-            <Text variant="caption" color="textTertiary" align="center">Your Work. Your Time. Your Earnings.</Text>
-            <Button label="Get started" size="lg" fullWidth onPress={finish} testID="onboarding-start" />
-          </>
+      <ScrollView contentContainerStyle={{ padding: t.spacing.xl, paddingBottom: insets.bottom + t.spacing.xxxl, gap: t.spacing.xl, width: '100%', maxWidth: 560, alignSelf: 'center' }} keyboardShouldPersistTaps="handled">
+        <StepProgress step={step} />
+
+        {step === 2 ? (
+          <Animated.View key="employer" entering={FadeInDown.duration(200)}>
+            <Card style={{ gap: t.spacing.xl, padding: t.spacing.xl }}>
+              <View style={{ gap: 6 }}>
+                <Text variant="title" accessibilityRole="header">
+                  Where do you work?
+                </Text>
+                <Text variant="small" color="textSecondary">
+                  Add your first employer. You can add more, and change these details, at any time.
+                </Text>
+              </View>
+              <TextField label="Employer name" value={name} onChangeText={setName} placeholder="e.g. Corner Café" autoCapitalize="words" testID="onboarding-employer" />
+              <TextField
+                label={`Hourly rate (${currencySymbol(currency)})`}
+                value={rate}
+                onChangeText={setRate}
+                keyboardType="decimal-pad"
+                placeholder="11.40"
+                error={rate && !rateOk ? 'Enter an amount like 11.40' : null}
+                testID="onboarding-rate"
+              />
+              <View style={{ gap: t.spacing.sm }}>
+                <Text variant="label">Colour for this job</Text>
+                <ColorSwatches label="Colour for this job" colors={JOB_COLORS} value={color} onChange={setColor} />
+              </View>
+
+              {/* Live preview */}
+              <View style={{ gap: t.spacing.sm }}>
+                <Text variant="caption" color="textTertiary">
+                  Preview
+                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.md, padding: t.spacing.md, borderRadius: t.radius.lg, backgroundColor: t.colors.background }}>
+                  <View style={{ width: 6, height: 36, borderRadius: 999, backgroundColor: color }} />
+                  <View style={{ flex: 1 }}>
+                    <Text variant="bodyStrong" numberOfLines={1}>
+                      {name.trim() || 'Your employer'}
+                    </Text>
+                    <Text variant="meta" color="textTertiary">
+                      {rateOk ? `${formatMoney(rateValue, currency)}/hr` : 'Hourly rate'}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              {save.error && <ErrorBanner message={save.error} />}
+              <Button label="Continue" size="lg" fullWidth disabled={!name.trim() || !rateOk} loading={save.pending} onPress={submit} testID="onboarding-continue" />
+            </Card>
+          </Animated.View>
         ) : (
-          <>
-            <Button label="Continue" size="lg" fullWidth onPress={() => setI(i + 1)} testID="onboarding-next" />
-            <Button label="Skip" variant="ghost" fullWidth onPress={() => setI(SLIDES.length - 1)} haptic={false} />
-          </>
+          <Animated.View key="done" entering={FadeInDown.duration(200)} style={{ gap: t.spacing.xl }}>
+            <Card style={{ gap: t.spacing.xl, padding: t.spacing.xl, alignItems: 'stretch' }}>
+              <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: t.colors.positiveMuted, alignItems: 'center', justifyContent: 'center', alignSelf: 'center' }}>
+                <Icon name="check" size={32} color={t.colors.positiveText} strokeWidth={2.5} />
+              </View>
+              <Text variant="title" align="center" accessibilityRole="header">
+                You’re all set{firstName ? `, ${firstName}` : ''}
+              </Text>
+              {created && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.md, padding: t.spacing.md, borderRadius: t.radius.lg, backgroundColor: t.colors.background }}>
+                  <View style={{ width: 6, height: 36, borderRadius: 999, backgroundColor: created.color }} />
+                  <View style={{ flex: 1 }}>
+                    <Text variant="bodyStrong" numberOfLines={1}>
+                      {created.companyName}
+                    </Text>
+                    <Text variant="meta" color="textTertiary">
+                      {formatMoney(rateValue, currency)}/hr
+                    </Text>
+                  </View>
+                  <TextLink label="Edit" accessibilityLabel={`Edit ${created.companyName}`} onPress={() => finish(() => router.push({ pathname: '/jobs/form', params: { id: created.id } }))} />
+                </View>
+              )}
+              <Button label="Go to ShiftWallet" size="lg" fullWidth onPress={() => finish()} testID="onboarding-finish" />
+              <View style={{ gap: t.spacing.sm, padding: t.spacing.lg, borderRadius: t.radius.lg, backgroundColor: t.colors.background }}>
+                <Text variant="smallStrong">Get the phone app</Text>
+                <Text variant="meta" color="textTertiary">
+                  ShiftWallet for iPhone and Android is coming soon. Your account and shifts will be waiting when it arrives.
+                </Text>
+              </View>
+            </Card>
+            <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <Text variant="small" color="textSecondary">
+                Want to add another job first?
+              </Text>
+              <TextLink label="Add employer" onPress={() => finish(() => router.push('/jobs/form'))} />
+            </View>
+          </Animated.View>
         )}
-      </View>
-    </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
+}
+
+function currencySymbol(currency: string): string {
+  try {
+    return new Intl.NumberFormat('en-GB', { style: 'currency', currency }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? currency;
+  } catch {
+    return currency;
+  }
 }

@@ -110,13 +110,9 @@ export async function purgeShift(db: Db, shiftId: string, now: number): Promise<
   const breakIds = await db.getAllAsync<{ id: string }>('SELECT id FROM breaks WHERE shift_id = ?', [shiftId]);
   await db.runAsync('DELETE FROM breaks WHERE shift_id = ?', [shiftId]);
   await db.runAsync('DELETE FROM shifts WHERE id = ?', [shiftId]);
-  // Breaks are removed server-side by cascade; drop their queued snapshots.
-  if (breakIds.length) {
-    await db.runAsync(
-      `DELETE FROM sync_queue WHERE entity = 'breaks' AND entity_id IN (${breakIds.map(() => '?').join(',')})`,
-      breakIds.map((b) => b.id),
-    );
-  }
+  // The cloud tables have no foreign keys, so nothing cascades there: send an
+  // id-only tombstone for each break as well as the shift.
+  for (const b of breakIds) await enqueueDeletion(db, 'breaks', b.id, now);
   await enqueueDeletion(db, 'shifts', shiftId, now);
 }
 

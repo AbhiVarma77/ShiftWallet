@@ -1,61 +1,75 @@
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import Svg, { Rect, Text as SvgText } from 'react-native-svg';
 
-import { Text } from '@/components/ui/Text';
 import { useTheme } from '@/theme/ThemeProvider';
 
 export interface Bar {
   key: string;
   label: string;
   value: number;
-  /** Shown when the bar is selected. */
+  /** Text above the bar, e.g. "£68". */
+  valueLabel: string;
+  /** Spoken description, e.g. "Monday: £68.40, 6 hours". */
   detail: string;
   muted?: boolean; // e.g. future days in an in-progress period
 }
 
-/** Lightweight, accessible bar chart. Tap a bar to see its value. */
-export function BarChart({ bars, height = 140, color }: { bars: Bar[]; height?: number; color?: string }) {
+const LABEL_SPACE = 20; // room for the value label above the tallest bar
+const AXIS_SPACE = 22; // room for x labels below
+
+/** Bar chart: tallest bar navy, the rest muted, value above each bar and labels below. */
+export function BarChart({ bars, height = 180, summary }: { bars: Bar[]; height?: number; summary: string }) {
   const t = useTheme();
-  const [selected, setSelected] = useState<string | null>(null);
-  const max = Math.max(1, ...bars.map((b) => b.value));
-  const sel = bars.find((b) => b.key === selected);
-  const dense = bars.length > 12;
+  const [width, setWidth] = useState(0);
+  const max = Math.max(0, ...bars.map((b) => b.value));
+  const plot = height - LABEL_SPACE - AXIS_SPACE;
+  const slot = bars.length ? width / bars.length : 0;
+  const barW = Math.min(36, slot * 0.62);
+  const font = t.fonts.medium;
 
   return (
-    <View style={{ gap: t.spacing.sm }}>
-      <Text variant="label" color="textSecondary" numeric style={{ minHeight: 18 }}>
-        {sel ? `${sel.label}: ${sel.detail}` : 'Tap a bar for details'}
-      </Text>
-      <View style={{ height, flexDirection: 'row', alignItems: 'flex-end', gap: dense ? 2 : 8 }}>
-        {bars.map((b) => {
-          const h = b.value > 0 ? Math.max(4, (b.value / max) * height) : 2;
-          const isSel = b.key === selected;
-          return (
-            <Pressable
-              key={b.key}
-              accessibilityRole="button"
-              accessibilityLabel={`${b.label}: ${b.detail}`}
-              onPress={() => setSelected(isSel ? null : b.key)}
-              style={{ flex: 1, height: '100%', justifyContent: 'flex-end' }}>
-              <View
-                style={{
-                  height: h,
-                  borderRadius: dense ? 2 : 6,
-                  backgroundColor: b.value === 0 ? t.colors.border : isSel ? (color ?? t.colors.accentSecondary) : (color ?? t.colors.accent),
-                  opacity: b.muted ? 0.35 : selected && !isSel ? 0.5 : 1,
-                }}
-              />
-            </Pressable>
-          );
-        })}
-      </View>
-      <View style={{ flexDirection: 'row', gap: dense ? 2 : 8 }}>
-        {bars.map((b, i) => (
-          <Text key={b.key} variant="caption" color="textTertiary" align="center" style={{ flex: 1 }} numberOfLines={1}>
-            {dense ? (i % 5 === 0 ? b.label : '') : b.label}
-          </Text>
-        ))}
-      </View>
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`${summary}. ${bars.map((b) => b.detail).join('. ')}`}
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      style={{ height, width: '100%' }}>
+      {width > 0 && (
+        <Svg width={width} height={height}>
+          {bars.map((b, i) => {
+            const h = max > 0 && b.value > 0 ? Math.max(4, (b.value / max) * plot) : 3;
+            const x = i * slot + (slot - barW) / 2;
+            const y = LABEL_SPACE + plot - h;
+            const top = max > 0 && b.value === max;
+            const fill = b.value === 0 ? t.colors.border : top ? t.colors.accent : t.colors.barMuted;
+            return (
+              <Rect key={b.key} x={x} y={y} width={barW} height={h} rx={Math.min(8, barW / 3)} fill={fill} opacity={b.muted ? 0.45 : 1} />
+            );
+          })}
+          {bars.map((b, i) => {
+            const h = max > 0 && b.value > 0 ? Math.max(4, (b.value / max) * plot) : 3;
+            const cx = i * slot + slot / 2;
+            return (
+              <SvgText
+                key={`${b.key}-v`}
+                x={cx}
+                y={LABEL_SPACE + plot - h - 6}
+                fontSize={11}
+                fontFamily={font}
+                fill={b.value === max && max > 0 ? t.colors.accent : t.colors.textTertiary}
+                textAnchor="middle">
+                {b.value > 0 ? b.valueLabel : ''}
+              </SvgText>
+            );
+          })}
+          {bars.map((b, i) => (
+            <SvgText key={`${b.key}-x`} x={i * slot + slot / 2} y={height - 6} fontSize={12} fontFamily={font} fill={t.colors.textTertiary} textAnchor="middle">
+              {b.label}
+            </SvgText>
+          ))}
+        </Svg>
+      )}
     </View>
   );
 }

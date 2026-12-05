@@ -17,7 +17,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import type { Break } from '@/types/domain';
 import { formatClock, formatDate } from '@/utils/format';
 import { formatMoney } from '@/utils/money';
-import { addDays, formatDuration, localToEpoch, normalizeTimeInput, parseDurationInput, toLocalDate, toLocalTime } from '@/utils/time';
+import { addDays, formatDuration, isValidLocalDate, localToEpoch, normalizeTimeInput, parseDurationInput, toLocalDate, toLocalTime } from '@/utils/time';
 
 export default function ShiftDetails() {
   const t = useTheme();
@@ -30,7 +30,7 @@ export default function ShiftDetails() {
   }, [id]);
 
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState({ start: '', end: '', duration: '', notes: '' });
+  const [draft, setDraft] = useState({ date: '', start: '', end: '', duration: '', notes: '' });
   const [breakDraft, setBreakDraft] = useState<{ type: 'paid' | 'unpaid'; start: string; end: string; minutes: string } | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -49,6 +49,7 @@ export default function ShiftDetails() {
 
   const beginEdit = () => {
     setDraft({
+      date: shift.shiftDate,
       start: shift.startAt ? toLocalTime(shift.startAt, shift.timezone) : '',
       end: shift.endAt ? toLocalTime(shift.endAt, shift.timezone) : '',
       duration: timed ? '' : formatDuration(shift.totalDurationSeconds),
@@ -57,27 +58,29 @@ export default function ShiftDetails() {
     setEditing(true);
   };
 
-  /** Resolve an HH:mm on the shift's date (or the next day for an overnight end). */
-  const resolveTimes = (start: string, end: string) => {
-    const s = localToEpoch(shift.shiftDate, start, shift.timezone);
-    let e = localToEpoch(shift.shiftDate, end, shift.timezone);
-    if (e <= s) e = localToEpoch(addDays(shift.shiftDate, 1), end, shift.timezone);
+  /** Resolve an HH:mm on a date (or the next day for an overnight end). */
+  const resolveTimes = (date: string, start: string, end: string) => {
+    const s = localToEpoch(date, start, shift.timezone);
+    let e = localToEpoch(date, end, shift.timezone);
+    if (e <= s) e = localToEpoch(addDays(date, 1), end, shift.timezone);
     return { s, e };
   };
 
   const saveEdit = async () => {
     setLocalError(null);
     try {
+      const date = draft.date.trim();
+      if (!isValidLocalDate(date)) return setLocalError('Enter the date like 2026-11-02.');
       if (timed) {
         const ds = normalizeTimeInput(draft.start);
         const de = normalizeTimeInput(draft.end);
         if (!ds || !de) return setLocalError('Enter times like 09:00, 9:30 or 5pm.');
-        const { s, e } = resolveTimes(ds, de);
-        await edit.run(id, { startAt: s, endAt: e, notes: draft.notes.trim() || null });
+        const { s, e } = resolveTimes(date, ds, de);
+        await edit.run(id, { shiftDate: date, startAt: s, endAt: e, notes: draft.notes.trim() || null });
       } else {
         const secs = parseDurationInput(draft.duration);
         if (secs == null) return setLocalError('Try a duration like "7h 45m".');
-        await edit.run(id, { totalDurationSeconds: secs, notes: draft.notes.trim() || null });
+        await edit.run(id, { shiftDate: date, totalDurationSeconds: secs, notes: draft.notes.trim() || null });
       }
       setEditing(false);
     } catch {
@@ -161,6 +164,7 @@ export default function ShiftDetails() {
       {editing && (
         <Section title="Edit">
           <Card style={{ gap: t.spacing.md }}>
+            <TextField label="Date" value={draft.date} onChangeText={(v) => setDraft({ ...draft, date: v })} placeholder="YYYY-MM-DD" maxLength={10} keyboardType="numbers-and-punctuation" />
             {timed ? (
               <View style={{ flexDirection: 'row', gap: t.spacing.md }}>
                 <View style={{ flex: 1 }}><TextField label="Start" value={draft.start} onChangeText={(v) => setDraft({ ...draft, start: v })} maxLength={5} keyboardType="numbers-and-punctuation" /></View>

@@ -1,4 +1,4 @@
--- ShiftMate cloud sync schema.
+-- ShiftWallet cloud sync schema.
 -- Mirrors the syncable local SQLite tables (src/database/migrations.ts) so rows
 -- round-trip unchanged. Differences from local:
 --   • owner_id  — the Supabase user; every row is private to its owner (RLS).

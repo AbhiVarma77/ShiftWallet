@@ -28,6 +28,8 @@ function isLockError(e: Error): boolean {
   return /Access Handle|NoModificationAllowedError|another open|database is locked|Invalid VFS state/i.test(e.message);
 }
 
+// Storage names keep the app's original name (ShiftMate) on purpose: renaming them
+// would orphan the data already saved on people's devices.
 const WEB_RELOAD_KEY = 'shiftmate.dbReloadAt';
 
 /**
@@ -96,14 +98,14 @@ export function DatabaseGate({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    if (failure) console.warn(`[ShiftMate] Database could not be opened: ${failure.name}: ${failure.message}`);
+    if (failure) console.warn(`[ShiftWallet] Database could not be opened: ${failure.name}: ${failure.message}`);
   }, [failure]);
 
   if (paused) {
     return (
       <BlockedScreen
-        title="ShiftMate is open in another tab"
-        message="You opened ShiftMate in another tab, so this one paused to keep your records safe."
+        title="ShiftWallet is open in another tab"
+        message="You opened ShiftWallet in another tab, so this one paused to keep your records safe."
         actionLabel="Use here"
         onAction={resumeHere}
       />
@@ -114,10 +116,10 @@ export function DatabaseGate({ children }: { children: ReactNode }) {
     const locked = isLockError(failure) && Platform.OS === 'web';
     return (
       <BlockedScreen
-        title={locked ? 'ShiftMate is open in another tab' : "Couldn't open your data"}
+        title={locked ? 'ShiftWallet is open in another tab' : "Couldn't open your data"}
         message={
           locked
-            ? 'Another ShiftMate tab is using your records. Close it, then press Retry.'
+            ? 'Another ShiftWallet tab is using your records. Close it, then press Retry.'
             : 'Your records are safe on this device. Please try again.'
         }
         actionLabel="Retry"
@@ -139,8 +141,8 @@ export function DatabaseGate({ children }: { children: ReactNode }) {
   if (lock === 'waiting') {
     return (
       <BlockedScreen
-        title="ShiftMate is open in another tab"
-        message="Switching your records to this tab… If nothing happens, close the other ShiftMate tab — this one opens automatically."
+        title="ShiftWallet is open in another tab"
+        message="Switching your records to this tab… If nothing happens, close the other ShiftWallet tab — this one opens automatically."
         actionLabel="Use here"
         onAction={requestTakeover}
         busy

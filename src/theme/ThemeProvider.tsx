@@ -5,13 +5,13 @@ import { useSettingsStore } from '@/store/settingsStore';
 
 import { makeTheme, type Theme } from './tokens';
 
-const ThemeContext = createContext<Theme>(makeTheme('dark'));
+const ThemeContext = createContext<Theme>(makeTheme('light'));
 
 /** Resolves the user's preference (system / light / dark) to a concrete theme. */
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const system = useColorScheme();
   const preference = useSettingsStore((s) => s.settings.theme);
-  const scheme = preference === 'system' ? (system === 'light' ? 'light' : 'dark') : preference;
+  const scheme = preference === 'system' ? (system === 'dark' ? 'dark' : 'light') : preference;
   const theme = useMemo(() => makeTheme(scheme), [scheme]);
   return <ThemeContext.Provider value={theme}>{children}</ThemeContext.Provider>;
 }

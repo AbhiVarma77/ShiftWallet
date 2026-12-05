@@ -109,7 +109,7 @@ export default function Compare() {
   const summary = r ? writtenSummary(r.left, r.right, currencies) : null;
 
   return (
-    <Screen title="Compare" back={false}>
+    <Screen title="Compare periods" back>
       <View style={{ gap: t.spacing.md }}>
         <ChipRow
           value={mode}
