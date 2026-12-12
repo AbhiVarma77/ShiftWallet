@@ -13,9 +13,11 @@ interface SyncState {
   phase: SyncPhase;
   lastSyncedAt: number | null;
   message: string | null;
+  /** True once the first round since sign-in has finished (ok or not). */
+  settled: boolean;
 }
 
-export const useSyncStore = create<SyncState>(() => ({ phase: 'signed_out', lastSyncedAt: null, message: null }));
+export const useSyncStore = create<SyncState>(() => ({ phase: 'signed_out', lastSyncedAt: null, message: null, settled: false }));
 
 const ACCOUNT_KEY = 'sync.account';
 let inFlight: Promise<SyncResult | null> | null = null;
@@ -56,6 +58,7 @@ export function syncNow(db: Db, user: User): Promise<SyncResult | null> {
       if (!(e instanceof SyncError)) console.warn('[ShiftWallet] Sync failed:', e);
       return null;
     } finally {
+      useSyncStore.setState({ settled: true });
       inFlight = null;
     }
   })();
@@ -63,5 +66,5 @@ export function syncNow(db: Db, user: User): Promise<SyncResult | null> {
 }
 
 export function markSignedOut() {
-  useSyncStore.setState({ phase: 'signed_out', message: null });
+  useSyncStore.setState({ phase: 'signed_out', message: null, settled: false });
 }

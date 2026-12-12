@@ -279,12 +279,19 @@ export async function pullChanges(
 }
 
 const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS) as (keyof AppSettings)[];
+const SETTINGS_MARKER = 'settings';
 
 /**
  * Settings are one document per account, last-writer-wins on the newest
  * local `settings.updated_at`. Returns which way they moved.
+ *
+ * Exception: the first settings sync for an account on this device always
+ * takes the account's copy when there is one. Otherwise a fresh device (whose
+ * settings were just touched, e.g. by onboarding) would look "newer" and
+ * overwrite the account's real settings with defaults. The marker lives under
+ * `sync.cursor.*`, so it is cleared on account switch with the other cursors.
  */
-export async function syncSettings(db: Db, remote: RemoteStore): Promise<'pushed' | 'pulled' | 'none'> {
+export async function syncSettings(db: Db, remote: RemoteStore, now = Date.now()): Promise<'pushed' | 'pulled' | 'none'> {
   const rows = await db.getAllAsync<{ key: string; updated_at: number }>(
     `SELECT key, updated_at FROM settings WHERE key IN (${SETTING_KEYS.map(() => '?').join(', ')})`,
     SETTING_KEYS,
@@ -292,8 +299,10 @@ export async function syncSettings(db: Db, remote: RemoteStore): Promise<'pushed
   const localUpdated = rows.reduce((m, r) => Math.max(m, r.updated_at), 0);
   const server = await remote.getSettings();
   const serverUpdated = server?.updated_at ?? 0;
+  const firstForAccount = (await getCursor(db, SETTINGS_MARKER)) == null;
 
-  if (server && serverUpdated > localUpdated) {
+  let moved: 'pushed' | 'pulled' | 'none' = 'none';
+  if (server && (firstForAccount || serverUpdated > localUpdated)) {
     await db.withTransactionAsync(async () => {
       for (const key of SETTING_KEYS) {
         if (!(key in server.settings)) continue;
@@ -303,20 +312,20 @@ export async function syncSettings(db: Db, remote: RemoteStore): Promise<'pushed
         );
       }
     });
-    return 'pulled';
-  }
-  if (localUpdated > serverUpdated) {
+    moved = 'pulled';
+  } else if (localUpdated > serverUpdated) {
     await remote.putSettings({ settings: await loadSettings(db), updated_at: localUpdated });
-    return 'pushed';
+    moved = 'pushed';
   }
-  return 'none';
+  if (firstForAccount) await setCursor(db, SETTINGS_MARKER, 'synced', now);
+  return moved;
 }
 
 /** One full round: upload local changes, then download remote ones. */
 export async function syncOnce(db: Db, remote: RemoteStore, localUserId: string | null, now = Date.now()): Promise<SyncResult> {
   const { pushed, failed } = await pushChanges(db, remote, now);
   const { pulled, deleted } = await pullChanges(db, remote, localUserId, now);
-  const settingsPulled = (await syncSettings(db, remote)) === 'pulled';
+  const settingsPulled = (await syncSettings(db, remote, now)) === 'pulled';
   return { pushed, pulled, deleted, failed, settingsPulled };
 }
 

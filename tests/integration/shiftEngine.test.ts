@@ -18,6 +18,8 @@ import {
   stopShift,
 } from '@/services/shiftService';
 
+import { localToEpoch } from '@/utils/time';
+
 import { createTestDb } from '../helpers/nodeDb';
 
 const H = 3600;
@@ -307,6 +309,20 @@ describe('editing and history', () => {
     const d = await createManualShift(db, { mode: 'duration', jobId: a.id, shiftDate: '2026-11-01', durationSeconds: 2 * H }, {}, at(0));
     expect((await editShift(db, d.id, { shiftDate: '2026-10-30' }, {}, at(1))).shiftDate).toBe('2026-10-30');
     await expectCode(editShift(db, d.id, { shiftDate: '2026-13-40' }, {}, at(1)), 'INVALID_DATE');
+  });
+
+  it('keeps breaks at the same wall-clock time when moving a shift onto a DST-change day', async () => {
+    const { db, a } = await setup();
+    const local = (d: string, hhmm: string) => localToEpoch(d, hhmm, TZ);
+    // 20 Oct is BST (UTC+1). On 25 Oct clocks go back at 02:00, so midnight is
+    // BST but the afternoon is GMT — a fixed midnight-to-midnight offset lands an hour off.
+    const s = await createManualShift(db, { mode: 'times', jobId: a.id, shiftDate: '2026-10-20', startTime: '09:00', endTime: '17:00' }, { timezone: TZ }, at(0));
+    await saveBreak(db, s.id, { breakType: 'unpaid', startAt: local('2026-10-20', '16:00'), endAt: local('2026-10-20', '16:30') }, at(0));
+
+    await editShift(db, s.id, { shiftDate: '2026-10-25', startAt: local('2026-10-25', '09:00'), endAt: local('2026-10-25', '17:00') }, {}, at(1));
+    const [br] = await listBreaks(db, s.id);
+    expect(br.startAt).toBe(local('2026-10-25', '16:00'));
+    expect(br.endAt).toBe(local('2026-10-25', '16:30'));
   });
 
   it('can discard a running shift', async () => {

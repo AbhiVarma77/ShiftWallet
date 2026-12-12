@@ -261,4 +261,24 @@ describe('cloud sync', () => {
     // Nothing moves when both sides already match.
     expect((await syncOnce(a, server, null, at(3))).settingsPulled).toBe(false);
   });
+
+  it("a new device takes the account's settings even if its own were touched more recently", async () => {
+    const server = new FakeServer();
+    const a = await device();
+    await saveSetting(a, 'defaultCurrency', 'EUR', at(0));
+    await saveSetting(a, 'onboardingComplete', true, at(0));
+    await syncOnce(a, server, null, at(0));
+
+    // Fresh device: onboarding wrote defaults *after* the account's settings were saved.
+    const b = await device();
+    await saveSetting(b, 'onboardingComplete', false, at(5));
+    expect((await syncOnce(b, server, null, at(5))).settingsPulled).toBe(true);
+    expect(await loadSettings(b)).toMatchObject({ defaultCurrency: 'EUR', onboardingComplete: true });
+    expect(server.settings?.settings).toMatchObject({ defaultCurrency: 'EUR' });
+
+    // After that first round, normal last-writer-wins applies again.
+    await saveSetting(b, 'defaultCurrency', 'USD', at(6));
+    await syncOnce(b, server, null, at(6));
+    expect(server.settings?.settings).toMatchObject({ defaultCurrency: 'USD' });
+  });
 });

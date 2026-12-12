@@ -13,7 +13,7 @@ import {
 } from '@/repositories/shiftsRepository';
 import type { Break, BreakType, EpochMs, LocalDate, Shift, UUID } from '@/types/domain';
 import { newId } from '@/utils/id';
-import { addDays, deviceTimezone, isValidLocalDate, localToEpoch, toLocalDate } from '@/utils/time';
+import { addDays, deviceTimezone, isValidLocalDate, localToEpoch, toLocalDate, toLocalTime } from '@/utils/time';
 import { firstIssue, type ManualShiftInput, manualShiftSchema } from '@/validation/schemas';
 
 import { BREAK_ERROR_MESSAGES, type CandidateBreak, validateBreak } from './calculations/breaks';
@@ -323,6 +323,18 @@ export interface ShiftPatch {
 }
 
 /**
+ * Move an instant from `fromDate` to `toDate`, keeping its local wall-clock
+ * time and its day offset (e.g. a break after midnight on an overnight shift).
+ */
+function moveToDate(ms: EpochMs, fromDate: LocalDate, toDate: LocalDate, tz: string): EpochMs {
+  const localDate = toLocalDate(ms, tz);
+  const localTime = toLocalTime(ms, tz);
+  const subMinute = ms - localToEpoch(localDate, localTime, tz); // keep seconds
+  const dayOffset = Math.round((Date.parse(localDate) - Date.parse(fromDate)) / 86_400_000);
+  return localToEpoch(addDays(toDate, dayOffset), localTime, tz) + subMinute;
+}
+
+/**
  * Edit a completed shift. The pay snapshot is re-taken only when the job or
  * the date changes — otherwise the historical rate is preserved.
  */
@@ -364,10 +376,13 @@ export async function editShift(db: Db, shiftId: UUID, patch: ShiftPatch, opts: 
     next.shiftDate = toLocalDate(next.startAt, next.timezone);
     let breaks = await listBreaks(db, shiftId);
     // Moving to another day carries timed breaks along to the same wall-clock times.
+    // Rebuilt from local date + time (not a fixed ms offset) so a DST change
+    // between the two dates doesn't push breaks an hour off.
     if (patch.shiftDate !== undefined && patch.shiftDate !== shift.shiftDate) {
-      const delta = localToEpoch(patch.shiftDate, '00:00', shift.timezone) - localToEpoch(shift.shiftDate, '00:00', shift.timezone);
+      const toDate = patch.shiftDate;
+      const move = (ms: EpochMs) => moveToDate(ms, shift.shiftDate, toDate, shift.timezone);
       breaks = breaks.map((b) =>
-        b.startAt == null ? b : { ...b, startAt: b.startAt + delta, endAt: b.endAt == null ? null : b.endAt + delta, updatedAt: now },
+        b.startAt == null ? b : { ...b, startAt: move(b.startAt), endAt: b.endAt == null ? null : move(b.endAt), updatedAt: now },
       );
       movedBreaks = breaks.filter((b) => b.startAt != null);
     }

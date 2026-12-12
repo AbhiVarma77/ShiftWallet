@@ -190,7 +190,7 @@ export function formatDuration(seconds: number, style: 'short' | 'clock' | 'deci
 }
 
 /**
- * Parse human duration input: "4", "4h", "5h 30m", "7:45", "7.75", "45m",
+ * Parse human duration input: "4", "4h", "5h 30m", "5h30m", "7:45", "7.75", "45m",
  * "5 hours 30 minutes". Returns seconds or null when invalid.
  */
 export function parseDurationInput(input: string): number | null {
@@ -200,7 +200,8 @@ export function parseDurationInput(input: string): number | null {
   if (clock) return Number(clock[1]) * 3600 + Number(clock[2]) * 60;
   const dec = s.match(/^(\d+(?:\.\d+)?)$/);
   if (dec) return Math.round(Number(dec[1]) * 3600);
-  const re = /(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)\b/g;
+  // Lookahead instead of \b so units can run straight into digits: "5h30m".
+  const re = /(\d+(?:\.\d+)?)\s*(hours|hour|hrs|hr|h|minutes|minute|mins|min|m)(?![a-z])/g;
   let total = 0;
   let matched = '';
   let m: RegExpExecArray | null;
