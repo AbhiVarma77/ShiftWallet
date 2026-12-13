@@ -110,22 +110,9 @@ Tracking pay sounds simple until real life gets involved. These are the problems
 
 ## 🏗 Architecture
 
-```mermaid
-flowchart TB
-    subgraph Device["📱 On the device (works offline)"]
-        UI["Screens · Expo Router"] --> S["Services · business rules"]
-        S --> C["Calculations · pure functions"]
-        S --> R["Repositories · SQL per table"]
-        R --> DB[("SQLite")]
-        R --> Q["Outbox · queued changes"]
-    end
-    subgraph Cloud["☁️ Cloud"]
-        SB[("Supabase · Postgres + row-level security")]
-    end
-    Q -- "push changes" --> SE["🔄 Sync engine"]
-    SE <--> SB
-    SE -- "pull updates · deletions" --> DB
-```
+<p align="center">
+  <img src="docs/architecture.png" alt="Architecture: screens, services, calculations and repositories on the device, SQLite storage, an outbox and sync engine pushing to and pulling from Supabase" width="100%" />
+</p>
 
 **Rule of thumb:** screens call services, services call repositories, and repositories run SQL.
 Calculations are pure functions with no I/O, so the logic that decides people's pay is fully unit-tested.
