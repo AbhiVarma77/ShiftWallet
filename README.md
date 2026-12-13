@@ -111,15 +111,20 @@ Tracking pay sounds simple until real life gets involved. These are the problems
 ## 🏗 Architecture
 
 ```mermaid
-flowchart LR
-    UI["📱 Screens<br/>(Expo Router)"] --> S["⚙️ Services<br/>business rules"]
-    S --> C["🧮 Calculations<br/>pure functions"]
-    S --> R["🗄 Repositories<br/>SQL per table"]
-    R --> DB[("SQLite<br/>on device")]
-    R --> Q["📤 Outbox<br/>sync_queue"]
-    Q -- push --> SE["🔄 Sync engine"]
-    SE -- pull · tombstones --> DB
-    SE <--> SB[("☁️ Supabase<br/>Postgres + RLS")]
+flowchart TB
+    subgraph Device["📱 On the device (works offline)"]
+        UI["Screens · Expo Router"] --> S["Services · business rules"]
+        S --> C["Calculations · pure functions"]
+        S --> R["Repositories · SQL per table"]
+        R --> DB[("SQLite")]
+        R --> Q["Outbox · queued changes"]
+    end
+    subgraph Cloud["☁️ Cloud"]
+        SB[("Supabase · Postgres + row-level security")]
+    end
+    Q -- "push changes" --> SE["🔄 Sync engine"]
+    SE <--> SB
+    SE -- "pull updates · deletions" --> DB
 ```
 
 **Rule of thumb:** screens call services, services call repositories, and repositories run SQL.
