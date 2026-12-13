@@ -14,6 +14,7 @@
   <img src="https://img.shields.io/badge/Supabase-auth_%26_sync-3FCF8E?style=flat-square&logo=supabase&logoColor=white" alt="Supabase" />
   <img src="https://img.shields.io/badge/tests-148_passing-2BB673?style=flat-square&logo=jest&logoColor=white" alt="148 tests passing" />
   <img src="https://img.shields.io/badge/platforms-iOS_·_Android_·_Web-1F3A5F?style=flat-square" alt="iOS, Android and Web" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT license" /></a>
 </p>
 
 <p align="center">
@@ -205,6 +206,10 @@ Integration tests run the real services against **real SQLite** (`node:sqlite`),
 - [ ] Biometric lock
 - [ ] Native date and time pickers
 - [ ] App Store and Google Play release
+
+## 📄 License
+
+Released under the [MIT License](LICENSE). Copyright © 2026 Jagadabi Yaswanth Abhishek Varma.
 
 ## 👤 Author
 
