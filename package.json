@@ -69,8 +69,8 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "web:local": "node scripts/web-proxy.mjs",
-    "build:web": "expo export -p web",
-    "deploy:web": "expo export -p web && npx wrangler@4 pages deploy dist --project-name shiftwallet --branch main"
+    "build:web": "expo export -p web && node scripts/prepare-web-deploy.mjs",
+    "deploy:web": "npm run build:web && npx wrangler@4 pages deploy dist --project-name shiftwallet --branch main"
   },
   "private": true,
   "jest": {
