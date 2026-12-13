@@ -40,9 +40,14 @@ across every employer, worked out to the penny. It works with no signal, and you
 
 ## 📱 Screenshots
 
+<p align="center">
+  <a href="https://shiftwallet.pages.dev"><img src="docs/screenshots/landing.png" width="100%" alt="ShiftWallet website: animated hero with a live phone preview" /></a>
+  <br /><sub><b>Website</b>: animated hero, live ticking timer, features grid, comparison table and FAQ, fully responsive from phone to desktop</sub>
+</p>
+
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/home.png" width="200" alt="Home screen" /><br /><sub><b>Home</b>: this week's pay, live timer, earnings by employer</sub></td>
+    <td align="center"><img src="docs/screenshots/home.png" width="200" alt="Home screen" /><br /><sub><b>Home</b>: this week's pay, live timer, your jobs and a one-tap “Add job” card</sub></td>
     <td align="center"><img src="docs/screenshots/shifts.png" width="200" alt="Shifts screen" /><br /><sub><b>Shifts</b>: a week at a glance, filterable by employer</sub></td>
     <td align="center"><img src="docs/screenshots/earnings.png" width="200" alt="Earnings screen" /><br /><sub><b>Earnings</b>: daily chart and per-employer breakdown</sub></td>
     <td align="center"><img src="docs/screenshots/log-shift.png" width="200" alt="Log a shift screen" /><br /><sub><b>Log a shift</b>: done in seconds, with live pay preview</sub></td>
@@ -92,6 +97,16 @@ across every employer, worked out to the penny. It works with no signal, and you
       Light and dark themes, screen-reader labels, large touch targets, and a web app you can add to your home screen.
     </td>
   </tr>
+  <tr>
+    <td valign="top">
+      <h4>🛠️ Fix any shift, any time</h4>
+      Clocked out late or forgot to start the timer? Adjust the date, start, end or breaks after a shift ends, with a live preview of the new length. Hours and pay update instantly.
+    </td>
+    <td valign="top">
+      <h4>➕ Add a job from the home screen</h4>
+      Every job appears on the home screen, even ones with no shifts yet this week. Tap one to open it, or tap <b>Add job</b> to set up a new employer in seconds.
+    </td>
+  </tr>
 </table>
 
 ## 🧠 Engineering highlights
@@ -125,6 +140,7 @@ Design decisions are written down in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 ```
 src/
   app/            Screens (Expo Router: each file is a route)
+    welcome.tsx   Public landing page (web)
     (tabs)/       Home · Shifts · Earnings · Profile
     auth/         Sign up, sign in, password reset, OAuth callback
     jobs/         Employers list, details, add/edit form
@@ -201,6 +217,9 @@ Integration tests run the real services against **real SQLite** (`node:sqlite`),
 - [x] Supabase auth (email, Google, Apple) and offline-first sync
 - [x] "Download my data" PDF and account deletion
 - [x] Web app, installable to the home screen
+- [x] Edit shifts after they finish, with a live length preview
+- [x] Add jobs straight from the home screen
+- [x] Redesigned public website with animated hero
 - [ ] Shift schedules and reminders
 - [ ] CSV / Excel export
 - [ ] Biometric lock
