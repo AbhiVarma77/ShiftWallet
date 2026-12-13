@@ -4,7 +4,7 @@ import { Pressable, View } from 'react-native';
 
 import { Avatar } from '@/components/brand/Logo';
 import { ActiveShiftCard } from '@/components/shift/ActiveShiftCard';
-import { EmployerStatCard } from '@/components/shift/EmployerStatCard';
+import { AddJobCard, EmployerStatCard } from '@/components/shift/EmployerStatCard';
 import { ShiftRow } from '@/components/shift/ShiftRow';
 import { Button } from '@/components/ui/Button';
 import { ChipRow, ProgressBar } from '@/components/ui/Controls';
@@ -55,7 +55,7 @@ export default function HomeScreen() {
   const [selectedJob, setSelectedJob] = useState<string | null>(null);
   const start = useMutation((db, id: string) => startShift(db, { jobId: id }, { allowConcurrentShifts: settings.allowConcurrentShifts }));
 
-  const activeJobs = jobs.data ?? [];
+  const activeJobs = useMemo(() => jobs.data ?? [], [jobs.data]);
   const startJobId = selectedJob ?? activeJobs[0]?.id;
   const running = active.data ?? [];
   const week = weekReport.data?.summary;
@@ -63,6 +63,25 @@ export default function HomeScreen() {
   const firstName = name.split(' ')[0];
   const goal = target.data?.target_seconds ?? 0;
   const goalPct = goal ? Math.round(((week?.netSeconds ?? 0) / goal) * 100) : 0;
+
+  // One card per job, including jobs with no shifts yet this week, then any unassigned pay.
+  const jobCards = useMemo(() => {
+    const byJob = new Map((week?.byJob ?? []).map((b) => [b.jobId, b]));
+    const cards = activeJobs.map((j) => ({
+      key: j.id,
+      jobId: j.id as string | null,
+      name: j.companyName,
+      color: j.color,
+      currency: j.currency,
+      earnings: byJob.get(j.id)?.earnings ?? {},
+      netSeconds: byJob.get(j.id)?.netSeconds ?? 0,
+    }));
+    const unassigned = byJob.get(null);
+    if (unassigned) {
+      cards.push({ key: 'none', jobId: null, name: 'Unassigned', color: t.colors.barMuted, currency: settings.defaultCurrency, earnings: unassigned.earnings, netSeconds: unassigned.netSeconds });
+    }
+    return cards;
+  }, [activeJobs, week?.byJob, t.colors.barMuted, settings.defaultCurrency]);
 
   const header = (
     <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 18 }}>
@@ -160,18 +179,24 @@ export default function HomeScreen() {
         )}
       </View>
 
-      {/* By employer */}
-      {week && week.byJob.length > 0 && (
-        <Section title="By employer" action={<TextLink label="Manage" accessibilityLabel="Manage employers" onPress={() => router.push('/jobs')} />}>
+      {/* Your jobs: every employer (with this week's pay), plus a card to add another. */}
+      {week && (
+        <Section title="Your jobs" action={<TextLink label="Manage" accessibilityLabel="Manage employers" onPress={() => router.push('/jobs')} />}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm }}>
-            {week.byJob.map((b) => {
-              const j = b.jobId ? jobsById.get(b.jobId) : undefined;
-              return (
-                <View key={b.jobId ?? 'none'} style={{ flexBasis: '30%', flexGrow: 1 }}>
-                  <EmployerStatCard name={j?.companyName ?? 'Unassigned'} color={j?.color ?? t.colors.barMuted} amount={formatCurrencyTotals(b.earnings, j?.currency)} hours={hoursLabel(b.netSeconds)} />
-                </View>
-              );
-            })}
+            {jobCards.map((c) => (
+              <View key={c.key} style={{ flexBasis: '30%', flexGrow: 1, maxWidth: '50%' }}>
+                <EmployerStatCard
+                  name={c.name}
+                  color={c.color}
+                  amount={formatCurrencyTotals(c.earnings, c.currency)}
+                  hours={hoursLabel(c.netSeconds)}
+                  onPress={c.jobId ? () => router.push({ pathname: '/jobs/[id]', params: { id: c.jobId! } }) : undefined}
+                />
+              </View>
+            ))}
+            <View style={{ flexBasis: '30%', flexGrow: 1, maxWidth: '50%' }}>
+              <AddJobCard onPress={() => router.push('/jobs/form')} />
+            </View>
           </View>
         </Section>
       )}

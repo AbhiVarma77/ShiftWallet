@@ -66,6 +66,19 @@ export default function ShiftDetails() {
     return { s, e };
   };
 
+  /** "New length 8h 30m · ends next day", shown while editing times. */
+  const editPreview = (() => {
+    if (!editing || !timed) return null;
+    const ds = normalizeTimeInput(draft.start);
+    const de = normalizeTimeInput(draft.end);
+    if (!ds || !de || !isValidLocalDate(draft.date.trim())) return { ok: false, text: 'Enter times like 09:00, 9:30 or 5pm.' };
+    const { s, e } = resolveTimes(draft.date.trim(), ds, de);
+    const secs = Math.floor((e - s) / 1000);
+    if (secs > 24 * 3600) return { ok: false, text: 'A shift cannot be longer than 24 hours.' };
+    const nextDay = toLocalDate(e, shift.timezone) !== draft.date.trim();
+    return { ok: true, text: `New length ${formatDuration(secs)}${nextDay ? ' · ends next day' : ''} (before breaks)` };
+  })();
+
   const saveEdit = async () => {
     setLocalError(null);
     try {
@@ -134,6 +147,14 @@ export default function ShiftDetails() {
               Nice work — {formatDuration(shift.netWorkSeconds)} logged
               {shift.estimatedGrossPay && shift.currency ? `, about ${formatMoney(shift.estimatedGrossPay, shift.currency)} gross` : ''}.
             </Text>
+            {!editing && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.md, marginTop: t.spacing.sm }}>
+                <Text variant="small" color="textSecondary" style={{ flex: 1 }}>
+                  Started or stopped late? Fix the times now.
+                </Text>
+                <Button label="Adjust times" icon="edit" variant="secondary" onPress={beginEdit} testID="adjust-times" />
+              </View>
+            )}
           </Card>
         </Animated.View>
       )}
@@ -153,6 +174,9 @@ export default function ShiftDetails() {
           />
         </View>
         <Text variant="caption" color="textTertiary">Overtime is calculated in weekly and monthly reports, where thresholds apply.</Text>
+        {!active && !editing && !completed && (
+          <Button label={timed ? 'Edit times, date or notes' : 'Edit duration, date or notes'} icon="edit" variant="secondary" fullWidth onPress={beginEdit} testID="edit-shift" />
+        )}
       </Card>
 
       {!shift.jobId && (jobs.data?.length ?? 0) > 0 && (
@@ -170,8 +194,14 @@ export default function ShiftDetails() {
                 <View style={{ flex: 1 }}><TextField label="Start" value={draft.start} onChangeText={(v) => setDraft({ ...draft, start: v })} maxLength={5} keyboardType="numbers-and-punctuation" /></View>
                 <View style={{ flex: 1 }}><TextField label="End" value={draft.end} onChangeText={(v) => setDraft({ ...draft, end: v })} maxLength={5} keyboardType="numbers-and-punctuation" /></View>
               </View>
-            ) : (
-              <TextField label="Duration" value={draft.duration} onChangeText={(v) => setDraft({ ...draft, duration: v })} />
+            ) : null}
+            {timed && editPreview ? (
+              <Text variant="small" color={editPreview.ok ? 'textSecondary' : 'danger'} numeric testID="edit-preview">
+                {editPreview.text}
+              </Text>
+            ) : null}
+            {timed ? null : (
+              <TextField label="Duration" value={draft.duration} onChangeText={(v) => setDraft({ ...draft, duration: v })} hint="e.g. 7h 45m, 5:30 or 8" />
             )}
             <TextField label="Notes" value={draft.notes} onChangeText={(v) => setDraft({ ...draft, notes: v })} multiline />
             {(jobs.data?.length ?? 0) > 1 && shift.jobId && (
